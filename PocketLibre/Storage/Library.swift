@@ -93,6 +93,9 @@ final class Library {
     private static let bookmarkKey = "library.folderBookmark"
 
     init() {
+        #if targetEnvironment(simulator)
+        DemoContent.seedIfNeeded()
+        #endif
         rootURL = Library.appFolder()
         restorePickedFolder()
         refresh()

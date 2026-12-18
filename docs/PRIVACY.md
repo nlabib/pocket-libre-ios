@@ -1,0 +1,42 @@
+# Privacy Policy: PocketNotes: AI Recorder (Pocket Pal)
+
+_Last updated: December 18, 2026_
+
+**Everything happens on your iPhone. Nothing leaves your phone.**
+
+## What the app collects
+
+Nothing. The app has no account, no servers, no analytics, no advertising and no tracking. The developers never receive your recordings, transcripts, summaries or any information about you or how you use the app.
+
+## What stays on your iPhone
+
+- **Recordings** copied from your Pocket recorder over Bluetooth or the Pocket's own Wi-Fi hotspot.
+- **Transcripts** made by Apple's on-device speech recognition.
+- **Summaries, action items, mind maps and answers** made by an AI model running on your iPhone (Apple Intelligence, or an open model you choose to download).
+- **Settings and your Pocket's session key**, kept in the app's settings and the iOS Keychain.
+
+These files live in a folder you choose in the Files app, or in the app's own folder. You can view, move or delete them at any time in Files.
+
+## Network use
+
+The app uses the network only for these things:
+
+- **Talking to your Pocket recorder** over Bluetooth, or over the Pocket's local Wi-Fi hotspot. This traffic never reaches the internet.
+- **Downloading an open AI model**, if you choose one in Settings. The model files come from Hugging Face (huggingface.co). The download sends no recordings or personal information. As with any download, Hugging Face can see your IP address.
+- **Apple's speech and language models**, which iOS may download the first time they're needed. Apple's own privacy policy covers this.
+
+## iCloud Drive
+
+If you pick a folder in iCloud Drive, iOS syncs those files to your iCloud account like any other file you keep there. Apple's iCloud terms cover that sync. If you want your files to stay on the device only, pick a folder under **On My iPhone**.
+
+## Children
+
+The app collects no data from anyone, including children.
+
+## Changes
+
+Any change to this policy will be published at this address.
+
+## Contact
+
+Open an issue at https://github.com/nlabib/pocket-libre-ios/issues.
