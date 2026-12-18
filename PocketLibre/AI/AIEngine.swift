@@ -35,31 +35,33 @@ struct HFModelOption: Identifiable {
     let approxGB: Double
     let configuration: ModelConfiguration
 
+    /// All small enough to load well inside iOS's per-app memory limit, with
+    /// room left for the transcript being summarized.
     static let all: [HFModelOption] = [
-        HFModelOption(id: LLMRegistry.lfm25_2_6b_4bit.name,
-                      name: "LFM2.5 2.6B (4-bit)",
-                      detail: "Liquid AI's on-device model, built for summarizing and extraction. Fast, about 1.5 GB. Recommended.",
-                      inputBudgetTokens: 24_000,
-                      approxGB: 1.6,
-                      configuration: LLMRegistry.lfm25_2_6b_4bit),
+        HFModelOption(id: LLMRegistry.lfm3_1_7b_4bit.name,
+                      name: "LFM3 1.7B (4-bit)",
+                      detail: "Liquid AI's newest small model, built for following instructions and structured output. About 1 GB. Recommended.",
+                      inputBudgetTokens: 16_000,
+                      approxGB: 1.1,
+                      configuration: LLMRegistry.lfm3_1_7b_4bit),
+        HFModelOption(id: LLMRegistry.qwen3_5_2b_4bit.name,
+                      name: "Qwen3.5 2B (4-bit)",
+                      detail: "Alibaba's small Qwen. Good all-rounder, about 1.4 GB.",
+                      inputBudgetTokens: 16_000,
+                      approxGB: 1.5,
+                      configuration: LLMRegistry.qwen3_5_2b_4bit),
         HFModelOption(id: LLMRegistry.llama3_2_3B_4bit.name,
                       name: "Llama 3.2 3B Instruct (4-bit)",
-                      detail: "Dependable all-rounder, about 1.8 GB.",
-                      inputBudgetTokens: 16_000,
+                      detail: "Meta's dependable 3B model, about 1.8 GB.",
+                      inputBudgetTokens: 12_000,
                       approxGB: 1.9,
                       configuration: LLMRegistry.llama3_2_3B_4bit),
-        HFModelOption(id: LLMRegistry.gemma4_e2b_it_4bit.name,
-                      name: "Gemma 4 E2B (4-bit)",
-                      detail: "Google's small Gemma 4. Larger download (a few GB).",
-                      inputBudgetTokens: 16_000,
-                      approxGB: 3.6,
-                      configuration: LLMRegistry.gemma4_e2b_it_4bit),
-        HFModelOption(id: LLMRegistry.gemma4_e4b_it_4bit.name,
-                      name: "Gemma 4 E4B (4-bit)",
-                      detail: "Best quality here but large (about 5 GB). Needs the Increased Memory Limit capability (paid developer account).",
-                      inputBudgetTokens: 24_000,
-                      approxGB: 5.2,
-                      configuration: LLMRegistry.gemma4_e4b_it_4bit),
+        HFModelOption(id: LLMRegistry.llama3_2_1B_4bit.name,
+                      name: "Llama 3.2 1B Instruct (4-bit)",
+                      detail: "The smallest and fastest, about 0.7 GB. Simpler summaries; use it if the others won't load.",
+                      inputBudgetTokens: 12_000,
+                      approxGB: 0.8,
+                      configuration: LLMRegistry.llama3_2_1B_4bit),
     ]
 
     static var defaultOption: HFModelOption { all[0] }

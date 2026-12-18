@@ -52,7 +52,7 @@ Configuration* (lets the app join the recorder's WiFi for fast downloads).
 - **Paid account:** nothing to do. Xcode registers both automatically.
 - **Free account:** delete both capabilities in **Signing & Capabilities**
   (the trash icon on each). Everything else works; stick to the smaller
-  models (LFM2.5 2.6B or Llama 3.2 3B) and Bluetooth transfer.
+  models (LFM3 1.7B or Llama 3.2 1B) and Bluetooth transfer.
 
 ## 5. Run it on your iPhone
 
@@ -119,6 +119,6 @@ The app already declares what App Store Connect asks about: a privacy manifest
 | "…Increased Memory Limit / Hotspot Configuration… not supported" | Free account: remove both capabilities (step 4) |
 | "Developer App Certificate is not trusted" | Step 5.4 |
 | "Unlock iPhone to Continue" | Unlock the phone; Xcode carries on |
-| App closes while loading a Hugging Face model | The model is too big for the memory iOS allows. Pick LFM2.5 2.6B, or use a paid account so the Increased Memory Limit capability applies |
+| App closes while loading a Hugging Face model | The model is too big for the memory iOS allows. Pick Llama 3.2 1B, close other apps, or use a paid account so the Increased Memory Limit capability applies |
 | "No Pocket found" | Wake the recorder, close the vendor app (it takes one connection at a time), and keep it near the phone |
 | A build error after updating Xcode | **File › Packages › Reset Package Caches**, then build again |

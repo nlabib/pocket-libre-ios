@@ -10,7 +10,7 @@ tool does. Then it transcribes, labels speakers and summarizes **on the iPhone**
 - **Summaries, action items, speaker guesses, questions:** your choice of
   - **Apple Intelligence**, the on-device Foundation Model, with nothing to download, or
   - **a small Hugging Face model** running on the iPhone's GPU through MLX:
-    Gemma 4 E4B, LFM2.5 2.6B, Gemma 4 E2B or Llama 3.2 3B. It's downloaded once,
+    LFM3 1.7B, Qwen3.5 2B, Llama 3.2 3B or Llama 3.2 1B (0.7–1.8 GB). It's downloaded once,
     then works offline.
 
 For each recording you get a summary, checkable action items, a mind map,
@@ -76,7 +76,7 @@ usually survive a reinstall; if one doesn't, paste the key again.
 | Files kept across reinstalls (picked folder) | Yes | Yes |
 | App keeps launching | **7 days**, then press Run in Xcode again (your files and settings stay) | 1 year, or TestFlight |
 | Fast WiFi transfer (~1 MB/s instead of tens of KB/s) | No | Yes |
-| Largest model (Gemma 4 E4B, needs Increased Memory Limit) | No | Yes |
+| More memory headroom for models (Increased Memory Limit) | No | Yes |
 | TestFlight / App Store | No | Yes ([guide](docs/SETUP.md#7-testflight-paid-account)) |
 
 **WiFi transfer (paid account):** the project already asks for the Hotspot
@@ -128,8 +128,8 @@ much more per request, so long meetings come out more coherent with them.
   and keep it close. The Pocket stops advertising while anything is connected.
 - **"The Pocket refused the session key":** the key is per vendor account,
   or, if you paired here, the one saved on this iPhone. A hardware reset clears it.
-- **Hugging Face download stalls:** stay on WiFi and keep the app open. The
-  Gemma 4 E4B download is several GB.
+- **Hugging Face download stalls:** stay on WiFi and keep the app open. Models
+  are 0.7–1.8 GB.
 - **"Developer App Certificate is not trusted":** on the iPhone, Settings ›
   General › VPN & Device Management › your Apple ID › Trust.
 
