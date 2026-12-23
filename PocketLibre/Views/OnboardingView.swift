@@ -120,7 +120,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Picker("Model", selection: kind) {
                     Text("Apple Intelligence").tag(EngineKind.apple)
-                    Text("Hugging Face").tag(EngineKind.huggingFace)
+                    Text("Downloaded").tag(EngineKind.huggingFace)
                 }
                 .pickerStyle(.segmented)
                 if kind.wrappedValue == .apple {

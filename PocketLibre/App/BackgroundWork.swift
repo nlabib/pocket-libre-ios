@@ -37,6 +37,9 @@ final class BackgroundWork {
         scheduler.register(forTaskWithIdentifier: Self.chargingID, using: .main) { task in
             MainActor.assumeIsolated {
                 self.wanted = true
+                // Each turn is a few minutes and asking works for one turn, so
+                // ask for the next already. `finish()` takes it back.
+                self.planForCharging()
                 self.take(task)
                 self.onTurn?()
             }
@@ -80,6 +83,7 @@ final class BackgroundWork {
 
     func finish() {
         wanted = false
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.chargingID)
         guard let task else { return }
         self.task = nil
         if let task = task as? BGContinuedProcessingTask {
@@ -101,7 +105,10 @@ final class BackgroundWork {
         task.expirationHandler = { [weak self] in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    if let self, self.task === task { self.task = nil }
+                    if let self, self.task === task {
+                        self.task = nil
+                        if self.wanted, !self.onScreen { self.planForCharging() }
+                    }
                     task.setTaskCompleted(success: false)
                 }
             }

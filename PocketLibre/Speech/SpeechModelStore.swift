@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Observation
 
@@ -112,7 +111,7 @@ final class SpeechModelStore {
             let expected = Self.mixedSHA256
             try await Task.detached(priority: .userInitiated) {
                 try ModelConverter.convert(source: source, header: header, manifest: manifest, to: partial, progress: { _ in })
-                guard try Self.sha256(of: partial) == expected else {
+                guard try FileDownload.sha256(of: partial) == expected else {
                     try? FileManager.default.removeItem(at: partial)
                     throw StoreError.damaged
                 }
@@ -124,66 +123,20 @@ final class SpeechModelStore {
 
     private func fetch(_ remote: Remote, to destination: URL, label: String, from: Double, to: Double) async throws {
         state = .working(label + "…", from)
-        let progress = DownloadProgress { [weak self] written in
-            let fraction = min(Double(written) / Double(remote.bytes), 1)
-            Task { @MainActor in
-                guard let self, case .working = self.state else { return }
-                self.state = .working("\(label)… \(Int(fraction * 100))%", from + (to - from) * fraction)
-            }
+        try await FileDownload.fetch(remote.url, to: destination, sha256: remote.sha256) { [weak self] received in
+            guard let self, case .working = self.state else { return }
+            let fraction = min(Double(received) / Double(remote.bytes), 1)
+            self.state = .working("\(label)… \(Int(fraction * 100))%", from + (to - from) * fraction)
         }
-        let (temporary, response) = try await URLSession.shared.download(from: remote.url, delegate: progress)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw StoreError.server }
-        // The system deletes the temporary file soon, so claim it first.
-        let partial = destination.appendingPathExtension("part")
-        try? FileManager.default.removeItem(at: partial)
-        try FileManager.default.moveItem(at: temporary, to: partial)
-        try await Task.detached(priority: .userInitiated) {
-            guard try Self.sha256(of: partial) == remote.sha256 else {
-                try? FileManager.default.removeItem(at: partial)
-                throw StoreError.damaged
-            }
-            try FileManager.default.moveItem(at: partial, to: destination)
-        }.value
-    }
-
-    nonisolated private static func sha256(of url: URL) throws -> String {
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        var hash = SHA256()
-        while try autoreleasepool(invoking: {
-            guard let data = try file.read(upToCount: 8 << 20), !data.isEmpty else { return false }
-            hash.update(data: data)
-            return true
-        }) { try Task.checkCancellation() }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     private enum StoreError: LocalizedError {
-        case noSpace, server, damaged
+        case noSpace, damaged
         var errorDescription: String? {
             switch self {
             case .noSpace: "This needs about 3 GB of free space while it sets up (1.1 GB afterwards)."
-            case .server: "The download didn't start. Check your connection and try again."
             case .damaged: "The download arrived damaged. Try again."
             }
-        }
-    }
-}
-
-/// Reports how much of a download has arrived. The async download call doesn't
-/// pass byte counts to a delegate, so this watches the task's own progress.
-private final class DownloadProgress: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    private let report: @Sendable (Int64) -> Void
-    private var observation: NSKeyValueObservation?
-    private var last: Int64 = 0
-
-    init(report: @escaping @Sendable (Int64) -> Void) { self.report = report }
-
-    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-        observation = task.observe(\.countOfBytesReceived) { [weak self] task, _ in
-            guard let self, task.countOfBytesReceived - self.last > 5_000_000 else { return }
-            self.last = task.countOfBytesReceived
-            self.report(self.last)
         }
     }
 }

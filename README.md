@@ -15,20 +15,20 @@ tool does. Then it transcribes, labels speakers and summarizes **on the iPhone**
   voices are in the People tab, on this iPhone only.
 - **Summaries, action items, questions:** your choice of
   - **Apple Intelligence**, the on-device Foundation Model, with nothing to download, or
-  - **a small Hugging Face model** running on the iPhone's GPU through MLX:
-    Gemma 4 E4B, Qwen3.5 4B, or smaller ones for older iPhones (0.7–5.2 GB). It's downloaded once,
-    then works offline.
+  - **a downloaded model**: Gemma 4 E4B, which also works while the iPhone is
+    locked, Qwen3.5 4B, or smaller ones for older iPhones (0.7–3.5 GB). It's
+    downloaded once from Hugging Face, then works offline.
 
 For each recording you get a summary, checkable action items, a mind map,
 a transcript you can search and correct, with everyone's name on it and lines you can
 tap to jump to that moment, and a chat to ask questions about it.
 
 Both models go through the same Foundation Models `LanguageModelSession` API.
-Hugging Face models plug in through mlx-swift-lm's `MLXLanguageModel` adapter,
+Downloaded models plug in through the adapters of LiteRT-LM (Gemma) and mlx-swift-lm,
 so you can switch in Settings without anything else changing.
 
 Nothing is uploaded anywhere. The only network traffic is the one-time
-downloads of the speech models and the Hugging Face model (if you pick one).
+downloads of the speech and speaker models and the summary model (if you pick one).
 
 ## Get started
 
@@ -83,6 +83,7 @@ usually survive a reinstall; if one doesn't, paste the key again.
 | App keeps launching | **7 days**, then press Run in Xcode again (your files and settings stay) | 1 year, or TestFlight |
 | Fast WiFi transfer (~1 MB/s instead of tens of KB/s) | No | Yes |
 | More memory headroom for models (Increased Memory Limit) | No | Yes |
+| Telling speakers apart quickly while the iPhone is locked (Background Inference) | No | Yes |
 | TestFlight / App Store | No | Yes ([guide](docs/SETUP.md#7-testflight-paid-account)) |
 
 **WiFi transfer (paid account):** the project already asks for the Hotspot
@@ -103,13 +104,15 @@ Pocket's hidden access point. If anything fails, the app falls back to Bluetooth
 | `Speech/MixedTranscriber.swift` | The English + Bangla pipeline: skip silence, transcribe, improve the English, romanize |
 | `Speech/WhisperEngine.swift` | whisper.cpp wrapper: transcription of one piece of audio |
 | `Speech/VoiceAnalyzer.swift`, `VoiceprintModel.swift` | Finds the speech (Silero) and takes voiceprints of it (CAM++, run with ggml) |
-| `Speech/SpeakerGrouping.swift` | Sorts the voiceprints into people and turns |
+| `Speech/SpeakerModel.swift`, `SpeakerActivity.swift` | Hears who talks when (Nemotron 3 Diarization on the Neural Engine) |
+| `Speech/SpeakerGrouping.swift` | Combines that with the voiceprints into people and turns |
 | `People/` | Known people, matching voices to them, naming and correcting speakers |
 | `Speech/SpeechModelStore.swift`, `ModelConverter.swift` | Downloads the models, converts the Bangla one to a compact format on the phone, checks both by SHA-256 |
 | `Speech/TranscriptMerger.swift` | Keeps one model's Bangla and the other's English |
 | `Speech/Banglish.swift`, `BanglishLexicon.swift` | Bangla script to English letters |
 | `MindMap/` | Mind map model, clean-up and layout |
-| `AI/AIEngine.swift` | Apple model vs MLX/Hugging Face model, model download, sessions |
+| `AI/AIEngine.swift`, `LiteRTFile.swift` | Apple's model or a downloaded one, model download, sessions, where each may run |
+| `App/BackgroundWork.swift` | The time iOS gives for work off screen |
 | `AI/Analysis.swift` | Summary prompts (from the desktop tool), long-recording chunking, `@Generable` insight and mind map extraction |
 | `AI/Processor.swift` | The processing queue and the per-recording chat |
 
@@ -139,18 +142,20 @@ Summaries and mind maps of mixed conversations are written in English.
 
 ## Voices
 
-1. The voice detector finds the speech, and
-   [CAM++](https://github.com/modelscope/3D-Speaker) turns every 1.5 seconds of
-   it into a voiceprint: 192 numbers that come out alike for the same person.
-2. Voiceprints that are alike become one speaker. The transcript starts a new
-   line where the speaker changes.
+1. [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization)
+   (95 MB, downloaded once) hears who talks when, for up to eight people.
+2. [CAM++](https://github.com/modelscope/3D-Speaker) turns every 1.5 seconds of
+   speech into a voiceprint: 192 numbers that come out alike for the same
+   person. They join pieces of one voice, and stand in for the first step if
+   its model couldn't be downloaded yet. The transcript starts a new line where
+   the speaker changes.
 3. Speakers who sound like someone in the People tab get that name. If it's
    close but not certain, the app asks.
 4. The rest are "Speaker 1", "Speaker 2". Tap one to say who it is. The app
    learns the voice and looks for it in your other recordings.
 
 If the app hears too many or too few people, set the number under **⋯ › How
-many people?**. To move a single line, tap its speaker and choose **Only this line**.
+many people?**, or choose **Listen again** there for a recording from an older version. To move a single line, tap its speaker and choose **Only this line**.
 
 Voiceprints can identify a person, so they are kept in the app's private
 storage, not in the recordings folder, and are left out of iCloud backups. They
@@ -162,16 +167,18 @@ are deleted with the app. Ask people before you save their voice.
   each other, or far from the recorder. In tests on eight ten-minute stretches of
   real Bangla conversation, with two to ten people talking, 82% of the talking
   time went to the right person.
-- **Summaries need the app open.** iOS doesn't let iPhone apps use the graphics
-  chip in the background, and the downloaded models need it. Transcription
-  carries on without it, more slowly: right after you leave the app, or when the
-  iPhone is idle and charging. The rest is done when you open the app again.
+- **iOS decides when apps work off screen.** Work that starts while the app is
+  open carries on after you leave. A recording that comes in while the app is
+  closed waits until you open the app, or until the iPhone is idle and charging.
+- **Work off screen is slower,** because iOS doesn't let iPhone apps use the
+  graphics chip there. Apple Intelligence and Gemma still finish the summary;
+  the other downloaded models wait until the app is open.
 - **New recordings download by themselves** when the Pocket is near, also in the
   background, but only over Bluetooth: joining the Pocket's WiFi needs the app open.
 - **Swiping the app away** in the app switcher stops all background work until
   you open it again.
 - **Apple's model may decline some content** because of its safety
-  guardrails. The app says so; switch that recording to a Hugging Face model.
+  guardrails. The app says so; switch to a downloaded model.
 - WiFi transfer has only been confirmed on firmware 1.7 and 1.8 (by the
   desktop project).
 
@@ -181,8 +188,8 @@ are deleted with the app. Ask people before you save their voice.
   and keep it close. The Pocket stops advertising while anything is connected.
 - **"The Pocket refused the session key":** the key is per vendor account,
   or, if you paired here, the one saved on this iPhone. A hardware reset clears it.
-- **Hugging Face download stalls:** stay on WiFi and keep the app open. Models
-  are 0.7–5.2 GB.
+- **Model download stalls:** stay on WiFi and keep the app open. Models
+  are 0.7–3.5 GB.
 - **"Developer App Certificate is not trusted":** on the iPhone, Settings ›
   General › VPN & Device Management › your Apple ID › Trust.
 
@@ -212,8 +219,8 @@ app wouldn't exist.
 - A native iPhone app (SwiftUI) instead of a desktop tool
 - On-device transcription with Apple's SpeechAnalyzer instead of Whisper on a computer
 - Summaries, action items, mind maps and Q&A from either
-  Apple's on-device Foundation Model or a Hugging Face model running on the
-  phone's GPU through MLX, both behind the same Foundation Models API
+  Apple's on-device Foundation Model or an open model running on the
+  phone, both behind the same Foundation Models API
 - Long-recording handling: summarizing part by part to fit small context windows
 - Storage built for reinstalls: plain files in a folder you pick, with no
   database and nothing in the cloud
@@ -233,6 +240,16 @@ app wouldn't exist.
 - [CAM++](https://github.com/modelscope/3D-Speaker) speaker model
   (`speech_campplus_sv_zh_en_16k-common_advanced`, Apache 2.0) by the
   3D-Speaker project, converted to half precision and included in the app
+- [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) by
+  NVIDIA (OpenMDW 1.1), in the
+  [Core ML version](https://huggingface.co/FluidInference/nemotron-3-diarization-coreml) by
+  Fluid Inference, run with [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache 2.0)
+
+### Summary models
+
+- [Gemma 4 E4B](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm) by
+  Google (Apache 2.0), run with [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) (Apache 2.0)
+- The others run with [MLX Swift LM](https://github.com/ml-explore/mlx-swift-lm) (MIT)
 
 ## License
 

@@ -1,6 +1,7 @@
 import Foundation
 import FoundationModels
 import Observation
+import os
 import UIKit
 
 enum ProcessingError: LocalizedError {
@@ -51,6 +52,9 @@ final class Processor {
         }
     }
     private(set) var errors: [String: String] = [:]
+    /// Something to tell about a recording once it's done.
+    @ObservationIgnored private var notes: [String: String] = [:]
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "PocketLibre", category: "Processor")
     /// Goes up each time a recording finishes processing (drives a success haptic).
     private(set) var finishedCount = 0
     /// Recordings whose mind map is being drawn on its own.
@@ -84,8 +88,8 @@ final class Processor {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if !self.jobs.isEmpty { BackgroundWork.shared.planForCharging() }
-                // It can't run off screen, and iOS closes big apps first.
-                self.engine.unloadHFModel()
+                // iOS closes big apps first.
+                self.engine.leftScreen()
             }
         }
     }
@@ -148,6 +152,7 @@ final class Processor {
                 try await process(item, transcribed: job.transcribed)
                 finishedCount += 1
                 jobs.removeAll { $0.id == job.id }
+                errors[job.id] = notes.removeValue(forKey: job.id)
                 if !BackgroundWork.shared.onScreen { Notifier.recordingDone() }
             } catch is CancellationError {
                 // Cancelled by the user: the list is already empty.
@@ -167,6 +172,7 @@ final class Processor {
         current = nil
         status = nil
         worker = nil
+        if !BackgroundWork.shared.onScreen { engine.unloadHFModel() }
         BackgroundWork.shared.finish()
         if !jobs.isEmpty {
             // Came back, or got something new, while this was winding down.
@@ -203,9 +209,10 @@ final class Processor {
             audio = loaded
             if settings.recognizeVoices {
                 do {
-                    voices = try await listen(to: loaded, speech: speech)
+                    voices = try await listen(to: loaded, speech: speech, saved: ListeningProgress.voices(for: item.id))
                 } catch where !(error is CancellationError) {
                     voices = nil                        // a transcript without names beats none
+                    notes[item.id] = "The app couldn't tell the voices apart this time. Open the transcript and tap Recognize voices to try again."
                 }
             }
         }
@@ -347,16 +354,33 @@ final class Processor {
         return url
     }
 
-    private func listen(to audio: SpeechAudio, speech: [SpeechRange]) async throws -> RecordingVoices {
+    /// - saved: where to keep the result, so that an interruption later on doesn't cost it.
+    private func listen(to audio: SpeechAudio, speech: [SpeechRange], saved: URL? = nil) async throws -> RecordingVoices {
+        let people = speakers.book.people
+        if let saved, let data = try? Data(contentsOf: saved),
+           var voices = try? JSONDecoder().decode(RecordingVoices.self, from: data) {
+            voices.labels = VoiceMatcher.labels(voices, among: people)
+            return voices
+        }
         status = Status(stage: "Recognizing voices…", progress: 0)
+        // Without the speaker model (no internet the first time, say), the
+        // voiceprints alone still tell most people apart.
+        var heard: [SpeakerTurn]?
+        do {
+            heard = try await SpeakerModel.turns(in: audio) { [weak self] p in
+                self?.status = Status(stage: "Recognizing voices…", progress: 0.5 * p)
+            }
+        } catch where !(error is CancellationError) {
+            Self.log.error("Speaker model: \(error)")
+        }
         let windows = try await VoiceAnalyzer.windows(in: audio, speech: speech,
                                                       model: try Self.model("voiceprint-campplus")) { [weak self] p in
-            self?.status = Status(stage: "Recognizing voices…", progress: p)
+            self?.status = Status(stage: "Recognizing voices…", progress: 0.5 + 0.5 * p)
         }
-        let people = speakers.book.people
-        return await Task.detached {
-            var voices = RecordingVoices(windows: windows)
+        return await Task.detached { [heard] in
+            var voices = RecordingVoices(windows: windows, heard: heard)
             voices.labels = VoiceMatcher.labels(voices, among: people)
+            if let saved { ListeningProgress.write(voices, to: saved) }
             return voices
         }.value
     }
@@ -376,7 +400,9 @@ final class Processor {
             library.ensureLocal(item.audioURL)
             let audio = try await SpeechAudio.load(item.audioURL)
             let speech = try await VoiceAnalyzer.speech(in: audio, detector: try Self.model("silero-vad-v6.2.0"))
-            try speakers.apply(try await listen(to: audio, speech: speech), to: item)
+            let voices = try await listen(to: audio, speech: speech)
+            try speakers.apply(voices, to: item)
+            try speakers.relearn(voices, in: item)
             finishedCount += 1
         } catch {
             errors[item.id] = error.localizedDescription
@@ -462,10 +488,10 @@ final class RecordingChat {
             do {
                 if session == nil || attempt > 0 {
                     let instructions = instructions(for: question)
-                    session = try await engine.onScreenOnly { try await self.engine.session(instructions: instructions) }
+                    session = try await engine.whileAllowed { try await self.engine.session(instructions: instructions) }
                 }
                 guard let session else { return }
-                let response = try await engine.onScreenOnly(again: false) {
+                let response = try await engine.whileAllowed(again: false) {
                     try await session.respond(to: question, options: GenerationOptions(temperature: 0.3))
                 }
                 messages.append(Message(role: .assistant, text: AIEngine.cleaned(response.content)))

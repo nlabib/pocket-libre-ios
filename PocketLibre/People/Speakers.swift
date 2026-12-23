@@ -95,7 +95,7 @@ final class Speakers {
         guard let old = book.voices(in: item.id) else { return }
         let known = book.people
         let voices = await Task.detached {
-            var voices = RecordingVoices(windows: old.windows, people: people)
+            var voices = RecordingVoices(windows: old.windows, heard: old.heard, people: people)
             voices.labels = VoiceMatcher.labels(voices, among: known)
             return voices
         }.value
@@ -107,6 +107,16 @@ final class Speakers {
         try book.save(voices, for: item.id)
         let label = Self.labeler(voices)
         try library.relabel(item) { label($0) ?? $0.speaker }
+    }
+
+    /// Someone learned from this recording may have been learned together with
+    /// someone else. Now that the voices are sorted again, learn them properly.
+    func relearn(_ voices: RecordingVoices, in item: LibraryItem) throws {
+        for person in book.people where person.samples.contains(where: { $0.recording == item.id }) {
+            let theirs = Set(voices.labels.filter { $0.value == person.name }.keys)
+            guard !theirs.isEmpty, let sample = voices.sample(of: theirs, recording: item.id) else { continue }
+            _ = try book.learn(sample, as: person.name)
+        }
     }
 
     static func labeler(_ voices: RecordingVoices) -> (TranscriptSegment) -> String? {

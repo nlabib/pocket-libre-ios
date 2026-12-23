@@ -9,7 +9,7 @@ enum Notifier {
 
     static func recordingsArrived(_ count: Int, willProcess: Bool) {
         post(count == 1 ? "New recording from your Pocket" : "\(count) new recordings from your Pocket",
-             willProcess ? "Open the app to transcribe now, or leave it for when your iPhone is charging." : "Saved on this iPhone.")
+             willProcess ? "Tap to start on it now. Once it's going you can lock your iPhone again. Otherwise it's done while your iPhone charges." : "Saved on this iPhone.")
     }
 
     /// Says nothing about the recording itself, because this shows on the lock screen.

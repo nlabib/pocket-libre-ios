@@ -13,7 +13,7 @@ mostly waiting for Xcode to download and build packages.
 | Recorder | A Pocket recorder (`PKT01`) |
 | Apple account | Free works for your own phone. Paid ($99/yr) for TestFlight, WiFi transfer and the largest model |
 
-MLX (which runs the Hugging Face models) needs a real GPU, so the app can't
+MLX (which runs most of the downloaded models) needs a real GPU, so the app can't
 run in the iOS Simulator. Use a real iPhone.
 
 ## 2. Get the code
@@ -77,7 +77,7 @@ The app walks you through four screens:
    brings your whole library back.
 3. **Recorder.** Either paste its 16-character session key, or pair a
    freshly reset recorder (see below).
-4. **AI model.** Apple Intelligence (nothing to download), or a Hugging Face
+4. **AI model.** Apple Intelligence (nothing to download), or a downloaded
    model (downloaded once over WiFi, then offline).
 
 ### Session key or pairing?
@@ -119,6 +119,6 @@ The app already declares what App Store Connect asks about: a privacy manifest
 | "…Increased Memory Limit / Hotspot Configuration… not supported" | Free account: remove both capabilities (step 4) |
 | "Developer App Certificate is not trusted" | Step 5.4 |
 | "Unlock iPhone to Continue" | Unlock the phone; Xcode carries on |
-| App closes while loading a Hugging Face model | The model is too big for the memory iOS allows. Pick Llama 3.2 1B, close other apps, or use a paid account so the Increased Memory Limit capability applies |
+| App closes while loading a downloaded model | The model is too big for the memory iOS allows. Pick Llama 3.2 1B, close other apps, or use a paid account so the Increased Memory Limit capability applies |
 | "No Pocket found" | Wake the recorder, close the vendor app (it takes one connection at a time), and keep it near the phone |
 | A build error after updating Xcode | **File › Packages › Reset Package Caches**, then build again |

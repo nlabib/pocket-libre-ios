@@ -33,13 +33,25 @@ struct RecordingVoices: Codable, Sendable {
     var groups: [Int]
     /// The name shown for each voice.
     var labels: [Int: String] = [:]
+    /// Who talks when according to the speaker model, if it was used.
+    private(set) var heard: [SpeakerTurn]?
+    /// The same, with `speaker` matching `groups`.
+    private var sorted: [SpeakerTurn]?
 
-    init(windows: [VoiceWindow], people: Int? = nil) {
+    init(windows: [VoiceWindow], heard: [SpeakerTurn]? = nil, people: Int? = nil) {
         self.windows = windows
-        groups = SpeakerGrouping.groups(windows, people: people)
+        self.heard = heard
+        if let heard, let found = SpeakerGrouping.groups(windows, heard: heard, people: people) {
+            groups = found.groups
+            sorted = found.turns
+        } else {
+            groups = SpeakerGrouping.groups(windows, people: people)
+        }
     }
 
-    var turns: [SpeakerTurn] { SpeakerGrouping.turns(windows, groups: groups) }
+    var turns: [SpeakerTurn] { sorted ?? SpeakerGrouping.turns(windows, groups: groups) }
+    /// The speaker model told these voices apart, so no two are the same person.
+    var areDistinct: Bool { sorted != nil }
     var voices: [Int] { Set(groups).sorted() }
 
     /// What a voice (or several, if they turned out to be one person) sounds like here.
@@ -99,8 +111,9 @@ enum VoiceMatcher {
                   let match = best(for: Voiceprint.vector(sample.print), among: people) else { continue }
             matches[voice] = match
         }
-        // Two different voices are rarely the same person.
-        for (voice, match) in matches where match.isSure && match.score < again {
+        // Two different voices are rarely the same person. Without this, a
+        // voice learned from two people at once would name them both.
+        for (voice, match) in matches where match.isSure && (voices.areDistinct || match.score < again) {
             if matches.contains(where: { $0.key != voice && $0.value.person == match.person && $0.value.isSure
                 && ($0.value.score, -$0.key) > (match.score, -voice) }) {
                 matches[voice]?.isSure = false

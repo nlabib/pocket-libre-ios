@@ -14,6 +14,9 @@
 		65BB8403A42EF6CC4195712A /* HuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = D90E54BFCC7997EABDEA6BA6 /* HuggingFace */; };
 		A516CAC1C59382856FB40ABA /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = 699562D35D5B9212560E7D26 /* Tokenizers */; };
 		7A10C0DE00000000000000A1 /* WhisperCpp in Frameworks */ = {isa = PBXBuildFile; productRef = 7A10C0DE00000000000000A2 /* WhisperCpp */; };
+		7A10C0DE00000000000000B1 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = 7A10C0DE00000000000000B2 /* FluidAudio */; };
+		7A10C0DE00000000000000C1 /* LiteRTLM in Frameworks */ = {isa = PBXBuildFile; productRef = 7A10C0DE00000000000000C2 /* LiteRTLM */; };
+		7A10C0DE00000000000000C3 /* LiteRTLMFoundationModels in Frameworks */ = {isa = PBXBuildFile; productRef = 7A10C0DE00000000000000C4 /* LiteRTLMFoundationModels */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -41,6 +44,9 @@
 				65BB8403A42EF6CC4195712A /* HuggingFace in Frameworks */,
 				A516CAC1C59382856FB40ABA /* Tokenizers in Frameworks */,
 				7A10C0DE00000000000000A1 /* WhisperCpp in Frameworks */,
+				7A10C0DE00000000000000B1 /* FluidAudio in Frameworks */,
+				7A10C0DE00000000000000C1 /* LiteRTLM in Frameworks */,
+				7A10C0DE00000000000000C3 /* LiteRTLMFoundationModels in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -99,6 +105,9 @@
 				D90E54BFCC7997EABDEA6BA6 /* HuggingFace */,
 				699562D35D5B9212560E7D26 /* Tokenizers */,
 				7A10C0DE00000000000000A2 /* WhisperCpp */,
+				7A10C0DE00000000000000B2 /* FluidAudio */,
+				7A10C0DE00000000000000C2 /* LiteRTLM */,
+				7A10C0DE00000000000000C4 /* LiteRTLMFoundationModels */,
 			);
 			productName = PocketLibre;
 			productReference = D2A57DC1D883FD21FB995169 /* PocketLibre.app */;
@@ -133,6 +142,8 @@
 				52C2588453C1AD84573D9990 /* XCRemoteSwiftPackageReference "swift-huggingface" */,
 				394D4526CC8EB200DA0489D2 /* XCRemoteSwiftPackageReference "swift-transformers" */,
 				7A10C0DE00000000000000A3 /* XCLocalSwiftPackageReference "Packages/WhisperCpp" */,
+				7A10C0DE00000000000000B0 /* XCRemoteSwiftPackageReference "FluidAudio" */,
+				7A10C0DE00000000000000C0 /* XCRemoteSwiftPackageReference "LiteRT-LM" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 86024CAD1E83101D97359D73 /* Products */;
@@ -216,7 +227,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/PocketPal.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -251,7 +262,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/PocketPal.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -335,6 +346,22 @@
 				minimumVersion = 1.3.0;
 			};
 		};
+		7A10C0DE00000000000000B0 /* XCRemoteSwiftPackageReference "FluidAudio" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/FluidInference/FluidAudio";
+			requirement = {
+				kind = exactVersion;
+				version = 0.17.7;
+			};
+		};
+		7A10C0DE00000000000000C0 /* XCRemoteSwiftPackageReference "LiteRT-LM" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google-ai-edge/LiteRT-LM";
+			requirement = {
+				kind = exactVersion;
+				version = 0.21.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -371,6 +398,21 @@
 		7A10C0DE00000000000000A2 /* WhisperCpp */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = WhisperCpp;
+		};
+		7A10C0DE00000000000000B2 /* FluidAudio */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7A10C0DE00000000000000B0 /* XCRemoteSwiftPackageReference "FluidAudio" */;
+			productName = FluidAudio;
+		};
+		7A10C0DE00000000000000C2 /* LiteRTLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7A10C0DE00000000000000C0 /* XCRemoteSwiftPackageReference "LiteRT-LM" */;
+			productName = LiteRTLM;
+		};
+		7A10C0DE00000000000000C4 /* LiteRTLMFoundationModels */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7A10C0DE00000000000000C0 /* XCRemoteSwiftPackageReference "LiteRT-LM" */;
+			productName = LiteRTLMFoundationModels;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

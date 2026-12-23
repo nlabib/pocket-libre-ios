@@ -125,6 +125,14 @@ struct RecordingDetailView: View {
             if model.voices.hasVoices(in: item.id) {
                 Menu("How many people?", systemImage: "person.2") {
                     Button("Let the app decide") { regroup(nil) }
+                    Button("Listen again") {
+                        Task {
+                            await model.processor.recognizeVoices(in: current)
+                            pane = .transcript
+                            reload()
+                        }
+                    }
+                    .disabled(model.processor.current != nil)
                     ForEach(1...6, id: \.self) { count in
                         Button(count == 1 ? "Just one" : "\(count) people") { regroup(count) }
                     }

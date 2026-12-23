@@ -24,7 +24,11 @@ struct ListeningProgress: Codable {
     }
 
     func save(_ url: URL?) {
-        guard let url, let data = try? JSONEncoder().encode(self) else { return }
+        if let url { Self.write(self, to: url) }
+    }
+
+    static func write(_ value: some Encodable, to url: URL) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
     }
@@ -37,8 +41,13 @@ struct ListeningProgress: Codable {
         folder.appending(path: id.replacingOccurrences(of: "/", with: "_") + ".json")
     }
 
+    /// Who talks when in the recording, once that's known.
+    static func voices(for id: String) -> URL {
+        file(for: id).deletingPathExtension().appendingPathExtension("voices.json")
+    }
+
     static func removeAll(except ids: [String]) {
-        let keep = Set(ids.map { file(for: $0).lastPathComponent })
+        let keep = Set(ids.flatMap { [file(for: $0), voices(for: $0)] }.map(\.lastPathComponent))
         for url in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         where !keep.contains(url.lastPathComponent) {
             try? FileManager.default.removeItem(at: url)

@@ -48,7 +48,7 @@ struct SettingsView: View {
                     Label("Transcripts, voices, summaries, mind maps and answers are made on this iPhone.", systemImage: "lock.iphone")
                     Label("Voices are kept only on this iPhone, and left out of iCloud backups.", systemImage: "person.wave.2")
                     Label("Apple Intelligence runs only on-device here; this app never uses Private Cloud Compute.", systemImage: "cpu")
-                    Label("The only downloads are the speech models and the Hugging Face model you pick, once each.", systemImage: "arrow.down.circle")
+                    Label("The only downloads are the speech, speaker and summary models, once each from Hugging Face.", systemImage: "arrow.down.circle")
                 }
                 .font(.footnote)
 
@@ -117,7 +117,7 @@ private struct AISettings: View {
                         .font(.footnote)
                         .foregroundStyle(status.available ? .green : .orange)
                 } else {
-                    Picker("Hugging Face model", selection: $engine.hfModelID) {
+                    Picker("Downloaded model", selection: $engine.hfModelID) {
                         ForEach(HFModelOption.all) { option in
                             Text(option.name).tag(option.id)
                         }
@@ -126,7 +126,7 @@ private struct AISettings: View {
                     HFModelStatusRow()
                 }
             } footer: {
-                Text("Writes the summaries, action items, mind maps and answers. It runs on this iPhone; a Hugging Face model is downloaded once and then works offline.")
+                Text("Writes the summaries, action items, mind maps and answers. It runs on this iPhone. A downloaded model comes from Hugging Face once and then works offline.")
             }
             Section {
                 Picker("Summary style", selection: $settings.summaryStyle) {

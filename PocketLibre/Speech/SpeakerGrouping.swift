@@ -31,7 +31,7 @@ struct VoiceWindow: Codable, Equatable, Sendable {
 }
 
 /// A stretch where one person talks. `speaker` counts from 0 in the order people first speak.
-struct SpeakerTurn: Equatable, Sendable {
+struct SpeakerTurn: Codable, Equatable, Sendable {
     var start: Double
     var end: Double
     var speaker: Int
@@ -49,6 +49,9 @@ enum SpeakerGrouping {
     private static let sameVoice: Float = 0.55      // two groups of windows
     private static let sameVoiceLater: Float = 0.60 // two groups, once tidied up
     private static let neighborPull: Float = 0.5
+    // When the speaker model has listened too, it takes more to overrule it.
+    private static let samePerson: Float = 0.75
+    private static let leastHeard = 1.5             // seconds
 
     /// Where to take voiceprints: overlapping windows inside each stretch of speech.
     static func windows(in ranges: [SpeechRange]) -> [SpeechRange] {
@@ -94,6 +97,88 @@ enum SpeakerGrouping {
             }
         }
         return inOrderOfAppearance(groups.labels)
+    }
+
+    /// Combines what the speaker model heard with the voiceprints: pieces of
+    /// one voice become one person, and scraps too short to be anyone go to
+    /// the voice they sound most like. With `people` set, exactly that many;
+    /// nil if the model didn't hear enough different people for that.
+    static func groups(_ windows: [VoiceWindow], heard: [SpeakerTurn],
+                       people: Int? = nil) -> (groups: [Int], turns: [SpeakerTurn])? {
+        // Who talks in each window.
+        var owners: [Int?] = []
+        var next = 0
+        for window in windows {
+            while next < heard.count, heard[next].end <= window.start { next += 1 }
+            var time: [Int: Double] = [:]
+            for turn in heard[next...].prefix(while: { $0.start < window.end }) {
+                time[turn.speaker, default: 0] += min(turn.end, window.end) - max(turn.start, window.start)
+            }
+            owners.append(time.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key)
+        }
+        var sums: [Int: [Float]] = [:]
+        for (window, owner) in zip(windows, owners) {
+            guard let owner else { continue }
+            let weighted = window.print.map { $0 * Float(window.end - window.start) }
+            sums[owner] = sums[owner].map { zip($0, weighted).map(+) } ?? weighted
+        }
+        guard !sums.isEmpty else { return nil }
+        if let people, people > sums.count { return nil }
+
+        var seconds: [Int: Double] = [:]
+        for turn in heard where sums[turn.speaker] != nil { seconds[turn.speaker, default: 0] += turn.end - turn.start }
+        var voice = Dictionary(uniqueKeysWithValues: sums.keys.map { ($0, $0) })
+        func join(_ from: Int, into to: Int) {
+            sums[to] = zip(sums[to]!, sums.removeValue(forKey: from)!).map(+)
+            seconds[to, default: 0] += seconds.removeValue(forKey: from) ?? 0
+            for (key, value) in voice where value == from { voice[key] = to }
+        }
+        func likeness(_ a: Int, _ b: Int) -> Float {
+            Voiceprint.similarity(Voiceprint.normalized(sums[a]!), Voiceprint.normalized(sums[b]!))
+        }
+
+        while sums.count > (people ?? 1) {
+            let left = sums.keys.sorted()
+            let pairs = left.flatMap { a in left.filter { $0 > a }.map { (a: a, b: $0, likeness: likeness(a, $0)) } }
+            guard let best = pairs.max(by: { $0.likeness < $1.likeness }),
+                  people != nil || best.likeness >= samePerson else { break }
+            join(best.b, into: best.a)
+        }
+        if people == nil {
+            let least = min(leastHeard, 0.25 * seconds.values.reduce(0, +))
+            for scrap in sums.keys.sorted() where seconds[scrap, default: 0] < least {
+                let others = sums.keys.sorted().filter { $0 != scrap && seconds[$0, default: 0] >= least }
+                if let nearest = others.max(by: { likeness($0, scrap) < likeness($1, scrap) }) { join(scrap, into: nearest) }
+            }
+        }
+
+        // Numbered in the order people first speak.
+        let turns = heard.compactMap { turn in
+            voice[turn.speaker].map { SpeakerTurn(start: turn.start, end: turn.end, speaker: $0) }
+        }
+        var order: [Int: Int] = [:]
+        for turn in turns where order[turn.speaker] == nil { order[turn.speaker] = order.count }
+        let numbered = turns.map { SpeakerTurn(start: $0.start, end: $0.end, speaker: order[$0.speaker]!) }
+        let prints = sums.mapValues(Voiceprint.normalized)
+        let groups = zip(windows, owners).map { window, owner -> Int in
+            if let owner, let mine = voice[owner] { return order[mine]! }
+            let nearest = prints.keys.sorted().max {
+                Voiceprint.similarity(prints[$0]!, window.print) < Voiceprint.similarity(prints[$1]!, window.print)
+            }
+            return order[nearest!]!
+        }
+        return (groups, joined(numbered))
+    }
+
+    /// Makes one turn of turns by the same person with only a short pause between them.
+    static func joined(_ turns: [SpeakerTurn]) -> [SpeakerTurn] {
+        turns.reduce(into: []) { joined, turn in
+            if let last = joined.last, last.speaker == turn.speaker, turn.start - last.end < 2 {
+                joined[joined.count - 1].end = turn.end
+            } else {
+                joined.append(turn)
+            }
+        }
     }
 
     /// Joins the windows of one person into turns. Where two people's windows
@@ -294,7 +379,13 @@ private struct Groups {
     mutating func tidy(leastSpeech: Double, pull: Float) {
         var time: [Int: Double] = [:]
         for (index, label) in labels.enumerated() { time[label, default: 0] += seconds[index] }
-        var keep = time.filter { $0.value >= leastSpeech }.keys.sorted()
+        var least = leastSpeech
+        var keep = time.filter { $0.value >= least }.keys.sorted()
+        // A noisy recording can leave everyone in small pieces. That's not one person.
+        while keep.isEmpty, least > 3 {
+            least /= 2
+            keep = time.filter { $0.value >= least }.keys.sorted()
+        }
         if keep.isEmpty { keep = [time.max { ($0.value, $1.key) < ($1.value, $0.key) }!.key] }
         for _ in 0..<8 {
             let sums = sums()

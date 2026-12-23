@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Observation
 import UIKit
 
@@ -88,6 +89,7 @@ final class AppModel {
         self.processor = Processor(library: library, engine: engine, settings: settings, speechModels: speechModels,
                                    speakers: speakers)
         self.sessionKey = Keychain.string(for: "sessionKey")
+        if settings.recognizeVoices { Self.fetchSpeakerModel() }
         device.mayWait = { [weak self] in
             guard let self else { return false }
             return self.settings.autoSyncOnRecord && self.hasSessionKey
@@ -110,6 +112,19 @@ final class AppModel {
                 activity.end()
             }
         }
+    }
+
+    /// Gets the small speaker model ahead of time on WiFi, so that it's there
+    /// when a recording comes in with the app closed.
+    private static func fetchSpeakerModel() {
+        guard !SpeakerModel.isDownloaded else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { path in
+            guard path.status == .satisfied, !path.isExpensive, !path.isConstrained else { return }
+            monitor.cancel()
+            Task { try? await SpeakerModel.download() }
+        }
+        monitor.start(queue: .global(qos: .utility))
     }
 
     var hasSessionKey: Bool { sessionKey.map(SessionKey.isValid) ?? false }
