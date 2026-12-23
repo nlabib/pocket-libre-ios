@@ -280,6 +280,9 @@ final class AIEngine {
         if text.localizedCaseInsensitiveContains("guardrail") || text.localizedCaseInsensitiveContains("unsafe") {
             return "Apple's model declined this content (its safety guardrails). Try the Hugging Face model in Settings."
         }
+        if text.localizedCaseInsensitiveContains("unsupportedLanguage") {
+            return "Apple's model doesn't support a language in this recording. Try Qwen3.5 2B, under Hugging Face model in Settings."
+        }
         return error.localizedDescription
     }
 }

@@ -25,7 +25,7 @@ open PocketLibre.xcodeproj
 ```
 
 Xcode starts fetching the Swift packages: mlx-swift-lm, swift-huggingface
-and swift-transformers, plus their dependencies. Wait until the **Package
+and swift-transformers, plus whisper.cpp and their dependencies. Wait until the **Package
 Dependencies** list in the left sidebar shows version numbers.
 
 ## 3. Allow the MLX macro

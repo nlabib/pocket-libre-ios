@@ -4,8 +4,10 @@ import Observation
 
 enum ProcessingError: LocalizedError {
     case summaryFailed(String)
+    case speechModelsMissing
     var errorDescription: String? {
         switch self {
+        case .speechModelsMissing: "Download the English + Bangla speech models in Settings first."
         case .summaryFailed(let why): "Transcript saved, but the summary failed: \(why)"
         }
     }
@@ -34,8 +36,10 @@ final class Processor {
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let engine: AIEngine
     @ObservationIgnored private let settings: AppSettings
+    @ObservationIgnored private let speechModels: SpeechModelStore
 
-    init(library: Library, engine: AIEngine, settings: AppSettings) {
+    init(library: Library, engine: AIEngine, settings: AppSettings, speechModels: SpeechModelStore) {
+        self.speechModels = speechModels
         self.library = library
         self.engine = engine
         self.settings = settings
@@ -85,12 +89,30 @@ final class Processor {
 
         // 1. Transcribe (on device).
         status = Status(stage: "Transcribing…", progress: 0)
-        let preferred = settings.languageID.isEmpty ? Locale.current : Locale(identifier: settings.languageID)
-        let (raw, locale) = try await Transcriber.transcribe(item.audioURL, locale: preferred) { [weak self] p in
-            self?.status = Status(stage: "Transcribing…", progress: p)
+        let raw: [TranscriptSegment]
+        let localeID: String
+        if settings.languageID == AppSettings.mixedLanguageID {
+            guard speechModels.state == .ready,
+                  let voiceDetector = Bundle.main.url(forResource: "silero-vad-v6.2.0", withExtension: "bin") else {
+                throw ProcessingError.speechModelsMissing
+            }
+            // The speech and language models don't fit in memory together.
+            engine.unloadHFModel()
+            raw = try await MixedTranscriber.transcribe(item.audioURL, models: SpeechModelStore.folder,
+                                                        voiceDetector: voiceDetector) { [weak self] p in
+                self?.status = Status(stage: "Transcribing English and Bangla…", progress: p)
+            }
+            localeID = settings.languageID
+        } else {
+            let preferred = settings.languageID.isEmpty ? Locale.current : Locale(identifier: settings.languageID)
+            let (segments, locale) = try await Transcriber.transcribe(item.audioURL, locale: preferred) { [weak self] p in
+                self?.status = Status(stage: "Transcribing…", progress: p)
+            }
+            raw = segments
+            localeID = locale.identifier
         }
         var details = library.details(for: item) ?? RecordingDetails()
-        details.transcriptionLocale = locale.identifier
+        details.transcriptionLocale = localeID
         details.speakersGuessed = false
         details.segments = raw
         guard !raw.isEmpty else {

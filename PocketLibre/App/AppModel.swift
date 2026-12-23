@@ -4,6 +4,9 @@ import Observation
 @MainActor
 @Observable
 final class AppSettings {
+    /// The transcription choice for conversations that mix English and Bangla.
+    static let mixedLanguageID = "en+bn"
+
     private let defaults = UserDefaults.standard
 
     var summaryStyle: SummaryStyle {
@@ -54,6 +57,7 @@ final class AppModel {
     let engine: AIEngine
     let device: PocketDevice
     let processor: Processor
+    let speechModels: SpeechModelStore
 
     private(set) var sessionKey: String?
     private(set) var syncing = false
@@ -69,7 +73,9 @@ final class AppModel {
         self.library = library
         self.engine = engine
         self.device = PocketDevice()
-        self.processor = Processor(library: library, engine: engine, settings: settings)
+        let speechModels = SpeechModelStore()
+        self.speechModels = speechModels
+        self.processor = Processor(library: library, engine: engine, settings: settings, speechModels: speechModels)
         self.sessionKey = Keychain.string(for: "sessionKey")
         device.onRecordingFinished = { [weak self] in
             guard let self, self.settings.autoSyncOnRecord else { return }

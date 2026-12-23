@@ -7,6 +7,8 @@ struct TranscriptSegment: Codable, Hashable, Identifiable {
     var end: Double
     var speaker: String
     var text: String
+    /// The line with its Bangla in Bangla script, when `text` spells it in English letters.
+    var original: String?
     var id: Double { start }
 }
 

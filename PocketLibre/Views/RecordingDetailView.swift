@@ -48,7 +48,11 @@ struct RecordingDetailView: View {
                 switch pane {
                 case .summary: summaryPane
                 case .transcript: transcriptPane
-                case .mindMap: MindMapPane(item: current)
+                case .mindMap:
+                    MindMapPane(item: current) { seconds in
+                        player.seek(to: seconds)
+                        player.play()
+                    }
                 case .ask: askPane
                 }
             }
@@ -373,6 +377,14 @@ private struct TranscriptRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onSeek)
+                .contextMenu {
+                    Button { UIPasteboard.general.string = segment.text } label: { Label("Copy", systemImage: "doc.on.doc") }
+                    if let original = segment.original {
+                        Button { UIPasteboard.general.string = original } label: {
+                            Label("Copy in Bangla script", systemImage: "character.book.closed")
+                        }
+                    }
+                }
         }
         .padding(.vertical, 3)
         .listRowBackground(active ? Color.accentColor.opacity(0.08) : Color.clear)

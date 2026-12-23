@@ -13,6 +13,7 @@
 		77D27C9600D738A537E70D0F /* MLXFoundationModels in Frameworks */ = {isa = PBXBuildFile; productRef = 39A2666BDBCC027048A0A338 /* MLXFoundationModels */; };
 		65BB8403A42EF6CC4195712A /* HuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = D90E54BFCC7997EABDEA6BA6 /* HuggingFace */; };
 		A516CAC1C59382856FB40ABA /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = 699562D35D5B9212560E7D26 /* Tokenizers */; };
+		7A10C0DE00000000000000A1 /* WhisperCpp in Frameworks */ = {isa = PBXBuildFile; productRef = 7A10C0DE00000000000000A2 /* WhisperCpp */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -39,6 +40,7 @@
 				77D27C9600D738A537E70D0F /* MLXFoundationModels in Frameworks */,
 				65BB8403A42EF6CC4195712A /* HuggingFace in Frameworks */,
 				A516CAC1C59382856FB40ABA /* Tokenizers in Frameworks */,
+				7A10C0DE00000000000000A1 /* WhisperCpp in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -96,6 +98,7 @@
 				39A2666BDBCC027048A0A338 /* MLXFoundationModels */,
 				D90E54BFCC7997EABDEA6BA6 /* HuggingFace */,
 				699562D35D5B9212560E7D26 /* Tokenizers */,
+				7A10C0DE00000000000000A2 /* WhisperCpp */,
 			);
 			productName = PocketLibre;
 			productReference = D2A57DC1D883FD21FB995169 /* PocketLibre.app */;
@@ -129,6 +132,7 @@
 				9B4655B8E3EC9FA682A82990 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
 				52C2588453C1AD84573D9990 /* XCRemoteSwiftPackageReference "swift-huggingface" */,
 				394D4526CC8EB200DA0489D2 /* XCRemoteSwiftPackageReference "swift-transformers" */,
+				7A10C0DE00000000000000A3 /* XCLocalSwiftPackageReference "Packages/WhisperCpp" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 86024CAD1E83101D97359D73 /* Products */;
@@ -212,7 +216,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/PocketPal.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -247,7 +251,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/PocketPal.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -297,6 +301,13 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		7A10C0DE00000000000000A3 /* XCLocalSwiftPackageReference "Packages/WhisperCpp" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/WhisperCpp;
+		};
+/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
 		9B4655B8E3EC9FA682A82990 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {
@@ -356,6 +367,10 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 394D4526CC8EB200DA0489D2 /* XCRemoteSwiftPackageReference "swift-transformers" */;
 			productName = Tokenizers;
+		};
+		7A10C0DE00000000000000A2 /* WhisperCpp */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = WhisperCpp;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

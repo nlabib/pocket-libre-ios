@@ -11,7 +11,7 @@ Nothing. The app has no account, no servers, no analytics, no advertising and no
 ## What stays on your iPhone
 
 - **Recordings** copied from your Pocket recorder over Bluetooth or the Pocket's own Wi-Fi hotspot.
-- **Transcripts** made by Apple's on-device speech recognition.
+- **Transcripts** made on your iPhone, by Apple's speech recognition or by open speech models you choose to download.
 - **Summaries, action items, mind maps and answers** made by an AI model running on your iPhone (Apple Intelligence, or an open model you choose to download).
 - **Settings and your Pocket's session key**, kept in the app's settings and the iOS Keychain.
 
@@ -22,7 +22,7 @@ These files live in a folder you choose in the Files app, or in the app's own fo
 The app uses the network only for these things:
 
 - **Talking to your Pocket recorder** over Bluetooth, or over the Pocket's local Wi-Fi hotspot. This traffic never reaches the internet.
-- **Downloading an open AI model**, if you choose one in Settings. The model files come from Hugging Face (huggingface.co). The download sends no recordings or personal information. As with any download, Hugging Face can see your IP address.
+- **Downloading open AI and speech models**, if you choose them in Settings. The model files come from Hugging Face (huggingface.co). The download sends no recordings or personal information. As with any download, Hugging Face can see your IP address.
 - **Apple's speech and language models**, which iOS may download the first time they're needed. Apple's own privacy policy covers this.
 
 ## iCloud Drive

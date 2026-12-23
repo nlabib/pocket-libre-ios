@@ -105,42 +105,47 @@ struct RecordingInsights {
 }
 
 @Generable
+struct MindMapPointDraft {
+    @Guide(description: "The point itself in 2 to 7 words, specific to this conversation")
+    var text: String
+    @Guide(description: "One sentence saying who said or decided what, and why it matters")
+    var detail: String
+    @Guide(description: "The [MM:SS] time of the transcript line this comes from, or empty")
+    var time: String
+}
+
+@Generable
 struct MindMapBranchDraft {
-    @Guide(description: "Short branch label, 2-4 words")
+    @Guide(description: "What this branch is about in 1 to 4 words. Name the actual subject, never 'Discussion', 'Overview' or 'Other'")
     var label: String
-    @Guide(description: "2 to 5 concise leaves, one short line each", .count(2...5))
-    var children: [String]
+    @Guide(description: "What sort of branch it is", .anyOf(["topic", "decision", "task", "question", "feeling", "idea"]))
+    var kind: String
+    @Guide(description: "2 to 5 points that belong to this branch and no other; fewer only if there is nothing more to say", .count(1...5))
+    var points: [MindMapPointDraft]
 }
 
 @Generable
 struct MindMapDraft {
-    @Guide(description: "The main topic of the recording, as a short title")
+    @Guide(description: "What the recording is about, in 2 to 6 words")
     var topic: String
-    @Guide(description: "3 to 6 main branches", .count(3...6))
+    @Guide(description: "One sentence that sums up the whole recording")
+    var gist: String
+    @Guide(description: "3 to 7 branches that don't overlap, most important first; fewer for a very short recording", .count(1...7))
     var branches: [MindMapBranchDraft]
 }
 
-/// A mind map in pocket-libre's `<timestamp>_mind_map.json` format.
-struct MindMap: Codable, Hashable {
-    struct Branch: Codable, Hashable {
-        var label: String
-        var children: [String]
-    }
-    var topic: String
-    var branches: [Branch]
+@Generable
+struct MindMapNotes {
+    @Guide(description: "The points worth remembering from this part, in order", .count(1...12))
+    var points: [MindMapPointDraft]
+}
 
-    init(topic: String, branches: [Branch]) {
-        self.topic = topic
-        self.branches = branches
-    }
-
+extension MindMap {
     init(_ draft: MindMapDraft) {
-        topic = draft.topic.trimmingCharacters(in: .whitespacesAndNewlines)
-        branches = draft.branches.map {
-            Branch(label: $0.label.trimmingCharacters(in: .whitespacesAndNewlines),
-                   children: $0.children.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                       .filter { !$0.isEmpty })
-        }.filter { !$0.label.isEmpty }
+        self.init(topic: draft.topic, branches: draft.branches.map { branch in
+            Branch(label: branch.label, kind: Kind(rawValue: branch.kind) ?? .topic,
+                   points: branch.points.map { Point(text: $0.text, detail: $0.detail, time: MindMap.seconds(from: $0.time)) })
+        }, gist: draft.gist)
     }
 }
 
@@ -155,6 +160,14 @@ enum TranscriptText {
     /// "[MM:SS] Speaker: text", one line per segment (pocket-libre's format).
     static func format(_ segments: [TranscriptSegment]) -> String {
         segments.map { "[\(time($0.start))] \($0.speaker): \($0.text)" }.joined(separator: "\n")
+    }
+
+    /// The start of every line, in seconds.
+    static func lineTimes(_ transcript: String) -> [Double] {
+        transcript.split(separator: "\n").compactMap { line in
+            guard line.hasPrefix("["), let end = line.firstIndex(of: "]") else { return nil }
+            return MindMap.seconds(from: String(line[..<end]))
+        }
     }
 
     /// Split text on line boundaries into pieces of at most `limit` characters.
@@ -190,7 +203,13 @@ enum Analysis {
     static let summaryInstructions = """
         You turn transcripts of recorded conversations into clear, accurate notes. \
         Use only what is in the transcript. Never invent names, numbers or commitments. \
-        Write in the language of the transcript. Use Markdown.
+        \(languageNote) Use Markdown.
+        """
+
+    /// For conversations that switch between English and Bangla.
+    static let languageNote = """
+        Write in the main language of the transcript, but if any of it is Bangla, in Bangla script or \
+        spelled in English letters ("ami bhalo achi"), write in English and translate the Bangla by its meaning.
         """
 
     /// Summarize a transcript in the chosen style. Long transcripts are
@@ -311,6 +330,9 @@ enum Analysis {
         for segment in segments {
             if var last = merged.last, last.speaker == segment.speaker, segment.end - last.start < 60 {
                 last.end = segment.end
+                if last.original != nil || segment.original != nil {
+                    last.original = (last.original ?? last.text) + " " + (segment.original ?? segment.text)
+                }
                 last.text += " " + segment.text
                 merged[merged.count - 1] = last
             } else {
@@ -328,22 +350,52 @@ enum Analysis {
             generating: RecordingInsights.self)
     }
 
-    /// A mind map of the recording: from the transcript when it fits in one
-    /// request, otherwise from the summary.
+    static let mindMapInstructions = """
+        You turn recorded conversations into mind maps that someone can take in at a glance. \
+        Use only what is in the material, and be fair to everyone in it. \(languageNote)
+        """
+
+    /// A mind map of the recording. A transcript too long for one request is
+    /// read part by part for its key points first, so the end of a long
+    /// recording counts as much as the beginning.
     static func mindMap(transcript: String, summary: String, engine: AIEngine) async throws -> MindMap {
-        let source = transcript.count <= engine.inputBudgetCharacters
-            ? "Transcript:\n" + transcript
-            : "Notes from the recording:\n" + summary
+        // Leave room for the map itself, which is longer than most answers.
+        let limit = max(4_000, engine.inputBudgetCharacters * 3 / 4)
+        var source = "Transcript:\n" + transcript
+        if transcript.count > limit {
+            let parts = TranscriptText.chunks(transcript, limit: limit)
+            var notes: [String] = []
+            for (index, part) in parts.enumerated() {
+                try Task.checkCancellation()
+                let found = try await engine.respond(
+                    instructions: mindMapInstructions,
+                    prompt: """
+                        This is part \(index + 1) of \(parts.count) of a recording. List the points worth \
+                        remembering: what was said, felt, decided, asked or promised.
+
+                        Transcript part:
+                        \(part)
+                        """,
+                    generating: MindMapNotes.self)
+                notes += found.points.map { "[\($0.time.filter { $0.isNumber || $0 == ":" })] \($0.text): \($0.detail)" }
+            }
+            var joined = notes.joined(separator: "\n")
+            if joined.count > limit { joined = notes.map { String($0.prefix(limit / notes.count - 1)) }.joined(separator: "\n") }
+            source = "Summary:\n\(summary.prefix(1_500))\n\nKey points, in order:\n" + joined
+        }
         let draft = try await engine.respond(
-            instructions: "You extract the structure of conversations as mind maps. Use only what is in the material.",
+            instructions: mindMapInstructions,
             prompt: """
-                Create a mind map of this recording: its main topic, 3 to 6 branches for the main \
-                themes, and 2 to 5 short leaves under each with the key points, decisions or facts.
+                Make a mind map of this recording. Group what belongs together even if it came up at \
+                different times. Every point must say something specific: "Launch moved to 12 January", \
+                not "Launch date". Say each thing once.
 
                 \(source)
                 """,
             generating: MindMapDraft.self)
-        return MindMap(draft)
+        let map = MindMap(draft).cleaned(lineTimes: TranscriptText.lineTimes(transcript))
+        guard !map.branches.isEmpty else { throw AIError.generation("The model didn't find enough to map.") }
+        return map
     }
 
     /// The first sentence of real content in a summary, for list previews.

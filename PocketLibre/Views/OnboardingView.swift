@@ -66,7 +66,7 @@ struct OnboardingView: View {
         OnboardingPage(icon: "lock.iphone", title: "Your recordings stay on your iPhone") {
             VStack(alignment: .leading, spacing: 14) {
                 Point(icon: "antenna.radiowaves.left.and.right", text: "Recordings come straight off your Pocket over Bluetooth.")
-                Point(icon: "waveform", text: "Apple's on-device speech model writes the transcript.")
+                Point(icon: "waveform", text: "A speech model on this iPhone writes the transcript. For English mixed with Bangla, choose it in Settings.")
                 Point(icon: "sparkles", text: "Summaries, action items and mind maps come from an AI model running on this iPhone.")
                 Point(icon: "icloud.slash", text: "No account, no subscription, nothing uploaded.")
             }

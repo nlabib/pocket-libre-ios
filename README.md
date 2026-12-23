@@ -6,7 +6,10 @@ same way the desktop [pocket-libre](https://github.com/shahcolate/pocket-libre)
 tool does. Then it transcribes, labels speakers and summarizes **on the iPhone**:
 
 - **Transcription:** Apple's on-device speech model (SpeechAnalyzer /
-  SpeechTranscriber, the model behind Notes and Voice Memos).
+  SpeechTranscriber, the model behind Notes and Voice Memos). For
+  conversations that mix **English and Bangla**, which Apple's model doesn't
+  support, two open Whisper models run on the iPhone's GPU instead, and the
+  Bangla is spelled in English letters ("aapni kemon achen?").
 - **Summaries, action items, speaker guesses, questions:** your choice of
   - **Apple Intelligence**, the on-device Foundation Model, with nothing to download, or
   - **a small Hugging Face model** running on the iPhone's GPU through MLX:
@@ -22,7 +25,7 @@ Hugging Face models plug in through mlx-swift-lm's `MLXLanguageModel` adapter,
 so you can switch in Settings without anything else changing.
 
 Nothing is uploaded anywhere. The only network traffic is the one-time
-downloads of the speech model (by iOS) and the Hugging Face model (if you pick one).
+downloads of the speech models and the Hugging Face model (if you pick one).
 
 ## Get started
 
@@ -94,6 +97,12 @@ Pocket's hidden access point. If anything fails, the app falls back to Bluetooth
 | `Device/WiFiTransfer.swift` | Access point, `NEHotspotConfiguration` join, TCP 192.168.200.1:8475 transfer |
 | `Storage/Library.swift` | Picked-folder bookmark, desktop-compatible layout, `.downloads.json`, search |
 | `AI/Transcriber.swift` | SpeechAnalyzer file transcription, split into timed sentences |
+| `Speech/MixedTranscriber.swift` | The English + Bangla pipeline: skip silence, transcribe, improve the English, romanize |
+| `Speech/WhisperEngine.swift` | whisper.cpp wrapper: voice detection and transcription of one piece of audio |
+| `Speech/SpeechModelStore.swift`, `ModelConverter.swift` | Downloads the models, converts the Bangla one to a compact format on the phone, checks both by SHA-256 |
+| `Speech/TranscriptMerger.swift` | Keeps one model's Bangla and the other's English |
+| `Speech/Banglish.swift`, `BanglishLexicon.swift` | Bangla script to English letters |
+| `MindMap/` | Mind map model, clean-up and layout |
 | `AI/AIEngine.swift` | Apple model vs MLX/Hugging Face model, model download, sessions |
 | `AI/Analysis.swift` | Summary prompts (from the desktop tool), long-recording chunking, `@Generable` speaker and insight extraction |
 | `AI/Processor.swift` | The processing queue and the per-recording chat |
@@ -107,7 +116,23 @@ tokens, roughly 20 minutes of conversation. Longer recordings are summarized
 part by part, and the parts are then combined. The Hugging Face models take
 much more per request, so long meetings come out more coherent with them.
 
+## English and Bangla
+
+Choose **Settings › Transcription language › English + Bangla (Banglish)** and
+download the speech models (2.1 GB once, 1.1 GB kept). Then, per recording:
+
+1. A small voice detector (Silero) finds where people talk. Silence is skipped.
+2. [whisper-medium-bn-en-cs](https://huggingface.co/kayees/whisper-medium-bn-en-cs),
+   trained on casual Bangladeshi speech, writes each piece in both languages.
+3. Pieces that are mostly English are heard again by Whisper large-v3-turbo,
+   which spells English better. Its English replaces the first model's; the
+   Bangla is kept.
+4. Bangla script becomes Banglish. Long-press a line to copy it in Bangla script.
+
+Summaries and mind maps of mixed conversations are written in English.
+
 ## Limitations worth knowing
+
 
 - **Speaker names are guesses.** iOS has no on-device voice diarization like
   pyannote, so the model works out who's talking from the words alone. The app
@@ -168,6 +193,15 @@ app wouldn't exist.
   speakers, transcript search with tap-to-seek, and a first-run setup flow
 - Memory checks so large models fail politely instead of crashing the app
 - A privacy manifest and TestFlight-ready project settings
+
+### Speech models
+
+- [kayees/whisper-medium-bn-en-cs](https://huggingface.co/kayees/whisper-medium-bn-en-cs)
+  (Apache 2.0), downloaded from its authors. The app only includes its word
+  list and layout, in `Speech/Resources`.
+- [OpenAI Whisper](https://github.com/openai/whisper) large-v3-turbo and
+  [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT)
+- [Silero VAD](https://github.com/snakers4/silero-vad) (MIT), included in the app
 
 ## License
 

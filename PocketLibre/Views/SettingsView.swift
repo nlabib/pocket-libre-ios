@@ -99,14 +99,16 @@ struct SettingsView: View {
                     Toggle("Process new recordings automatically", isOn: $settings.autoProcess)
                     Picker("Transcription language", selection: $settings.languageID) {
                         Text("iPhone language").tag("")
+                        Text("English + Bangla (Banglish)").tag(AppSettings.mixedLanguageID)
                         ForEach(["en-US", "en-GB", "es-ES", "es-MX", "fr-FR", "de-DE", "it-IT", "pt-BR", "ja-JP", "ko-KR", "zh-CN"], id: \.self) { id in
                             Text(Locale.current.localizedString(forIdentifier: id) ?? id).tag(id)
                         }
                     }
+                    if settings.languageID == AppSettings.mixedLanguageID { SpeechModelStatusRow() }
                 } header: {
                     Text("On-device AI")
                 } footer: {
-                    Text("Transcription uses Apple's on-device speech model. Summaries, speaker guesses and questions use the model you pick here. Everything runs on this iPhone; the Hugging Face model is downloaded once and then works offline.")
+                    Text("Transcription uses Apple's on-device speech model. Apple's doesn't know Bangla, so English + Bangla uses two open models that run on this iPhone, and spells the Bangla in English letters. Summaries, speaker guesses and questions use the model you pick here. Everything runs on this iPhone; the Hugging Face model is downloaded once and then works offline.")
                 }
 
                 // MARK: Transfer
@@ -122,7 +124,7 @@ struct SettingsView: View {
                 Section {
                     Label("Transcripts, summaries, mind maps and answers are made on this iPhone.", systemImage: "lock.iphone")
                     Label("Apple Intelligence runs only on-device here; this app never uses Private Cloud Compute.", systemImage: "cpu")
-                    Label("The only downloads are the speech model (by iOS) and the Hugging Face model you pick, once.", systemImage: "arrow.down.circle")
+                    Label("The only downloads are the speech models and the Hugging Face model you pick, once each.", systemImage: "arrow.down.circle")
                     Button("Show setup again") { UserDefaults.standard.set(false, forKey: "onboarded"); showOnboarding = true }
                 } header: {
                     Text("Privacy")
@@ -155,6 +157,43 @@ struct SettingsView: View {
             }
             .fullScreenCover(isPresented: $showOnboarding) {
                 OnboardingView()
+            }
+        }
+    }
+}
+
+/// Download, progress and removal of the English + Bangla speech models.
+struct SpeechModelStatusRow: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let store = model.speechModels
+        switch store.state {
+        case .missing:
+            Button { store.install() } label: {
+                Label("Download speech models (2.1 GB, use WiFi)", systemImage: "arrow.down.circle")
+            }
+        case .working(let text, let fraction):
+            VStack(alignment: .leading) {
+                Text(text).font(.footnote)
+                ProgressView(value: fraction)
+                HStack {
+                    Text("Keep the app open.").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Cancel") { store.cancel() }.font(.caption).buttonStyle(.borderless)
+                }
+            }
+        case .ready:
+            HStack {
+                Label("English + Bangla models ready", systemImage: "checkmark.circle.fill")
+                    .font(.footnote).foregroundStyle(.green)
+                Spacer()
+                Button("Remove", role: .destructive) { store.remove() }.font(.footnote).buttonStyle(.borderless)
+            }
+        case .failed(let why):
+            VStack(alignment: .leading, spacing: 6) {
+                Text(why).font(.footnote).foregroundStyle(.orange)
+                Button("Try again") { store.install() }
             }
         }
     }
