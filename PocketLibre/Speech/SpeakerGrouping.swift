@@ -77,12 +77,20 @@ enum SpeakerGrouping {
         let leastSpeech = people == nil ? min(24, max(3, total * 0.08)) : min(8, max(3, total * 0.04))
         groups.formFirst(limit: alike)
         if let people {
-            let first = groups.labels
-            for limit in [sameVoice, 0.65, 0.75, 0.9, 1.1] {
-                groups.labels = first
-                groups.merge { _, similarity in similarity >= limit }
-                groups.tidy(leastSpeech: leastSpeech, pull: neighborPull)
-                if Set(groups.labels).count >= people { break }
+            // Voices that sound much the same can start out as one group, which
+            // merging can't undo, so then start again from smaller groups.
+            search: for start in [alike, 0.55, 0.7, 0.85] {
+                if start > alike {
+                    groups = Groups(windows)
+                    groups.formFirst(limit: start)
+                }
+                let first = groups.labels
+                for limit in [sameVoice, 0.65, 0.75, 0.9, 1.1] {
+                    groups.labels = first
+                    groups.merge { _, similarity in similarity >= limit }
+                    groups.tidy(leastSpeech: leastSpeech, pull: neighborPull)
+                    if Set(groups.labels).count >= people { break search }
+                }
             }
             groups.merge { count, _ in count > people }
             groups.tidy(leastSpeech: 0, pull: neighborPull)

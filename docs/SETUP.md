@@ -10,6 +10,7 @@ mostly waiting for Xcode to download and build packages.
 |---|---|
 | Mac | Apple silicon, with **Xcode 27** or newer (free from the Mac App Store) |
 | iPhone | **iOS 27** or newer. Apple Intelligence on (iPhone 15 Pro or newer) if you want Apple's model |
+| Git LFS | One of the packages (LiteRT-LM) won't download without it: `brew install git-lfs`, then `git lfs install` |
 | Recorder | A Pocket recorder (`PKT01`) |
 | Apple account | Free works for your own phone. Paid ($99/yr) for TestFlight, WiFi transfer and the largest model |
 

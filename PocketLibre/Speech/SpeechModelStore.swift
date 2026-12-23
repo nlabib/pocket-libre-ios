@@ -35,7 +35,7 @@ final class SpeechModelStore {
     private(set) var state: State = .missing
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    static let folder: URL = {
+    nonisolated static let folder: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         var url = base.appendingPathComponent("SpeechModels", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
