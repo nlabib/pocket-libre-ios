@@ -4,6 +4,8 @@ import SwiftUI
 struct PocketLibreApp: App {
     @State private var model = AppModel()
 
+    init() { BackgroundWork.shared.register() }
+
     var body: some Scene {
         WindowGroup {
             RootView()

@@ -1,6 +1,7 @@
 import Foundation
 import FoundationModels
 import Observation
+import UIKit
 
 enum ProcessingError: LocalizedError {
     case summaryFailed(String)
@@ -23,9 +24,32 @@ final class Processor {
         var progress: Double?
     }
 
-    private(set) var queue: [String] = []
+    /// A recording that isn't finished. Kept across launches, so nothing is
+    /// lost when iOS closes the app.
+    private struct Job: Codable {
+        let id: String
+        /// The transcript is saved; the summary is next.
+        var transcribed = false
+        /// It got stuck off screen, and carries on once the app is open.
+        var needsScreen = false
+        /// Times it was started without getting any further.
+        var starts = 0
+    }
+
+    private var jobs: [Job] = [] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(jobs), forKey: Self.jobsKey) }
+    }
+    private static let jobsKey = "processing.jobs"
+
+    /// Recordings waiting for their turn.
+    var queue: [String] { jobs.map(\.id).filter { $0 != current } }
     private(set) var current: String?
-    private(set) var status: Status?
+    private(set) var status: Status? {
+        didSet {
+            guard let status, status != oldValue else { return }
+            BackgroundWork.shared.report(status.stage, fraction: overall(status))
+        }
+    }
     private(set) var errors: [String: String] = [:]
     /// Goes up each time a recording finishes processing (drives a success haptic).
     private(set) var finishedCount = 0
@@ -45,49 +69,124 @@ final class Processor {
         self.library = library
         self.engine = engine
         self.settings = settings
+        if let data = UserDefaults.standard.data(forKey: Self.jobsKey),
+           let saved = try? JSONDecoder().decode([Job].self, from: data) {
+            jobs = saved
+        }
+        ListeningProgress.removeAll(except: jobs.map(\.id))
+
+        BackgroundWork.shared.onTurn = { [weak self] in self?.carryOn() }
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cameBack() }
+        }
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if !self.jobs.isEmpty { BackgroundWork.shared.planForCharging() }
+                // It can't run off screen, and iOS closes big apps first.
+                self.engine.unloadHFModel()
+            }
+        }
     }
 
-    func isPending(_ id: String) -> Bool { current == id || queue.contains(id) }
+    func isPending(_ id: String) -> Bool { current == id || jobs.contains { $0.id == id } }
 
     func enqueue(_ item: LibraryItem) {
         guard !isPending(item.id) else { return }
         errors[item.id] = nil
-        queue.append(item.id)
-        if worker == nil, current == nil {
-            worker = Task { [weak self] in await self?.run() }
-        }
+        jobs.append(Job(id: item.id))
+        carryOn()
     }
 
     func cancelAll() {
-        queue.removeAll()
+        jobs.removeAll()
         worker?.cancel()
     }
 
+    private func cameBack() {
+        for index in jobs.indices { jobs[index].needsScreen = false }
+        carryOn()
+    }
+
+    /// Starts on what's waiting, if there's anything to do and we're allowed to.
+    private func carryOn() {
+        guard worker == nil, current == nil else { return }
+        guard nextJob != nil else { return BackgroundWork.shared.finish() }
+        guard BackgroundWork.shared.mayWork else { return BackgroundWork.shared.planForCharging() }
+        worker = Task { [weak self] in await self?.run() }
+    }
+
+    /// The first recording that can move forward right now.
+    private var nextJob: Job? {
+        let onScreen = BackgroundWork.shared.onScreen
+        return jobs.first { onScreen || !($0.needsScreen || ($0.transcribed && engine.needsScreen)) }
+    }
+
+    private func change(_ id: String, _ edit: (inout Job) -> Void) {
+        if let index = jobs.firstIndex(where: { $0.id == id }) { edit(&jobs[index]) }
+    }
+
     private func run() async {
-        while !queue.isEmpty, !Task.isCancelled {
-            let id = queue.removeFirst()
-            current = id
-            guard let item = library.items.first(where: { $0.id == id }) else { continue }
+        BackgroundWork.shared.begin("Working on your recordings")
+        while !Task.isCancelled, BackgroundWork.shared.mayWork, let job = nextJob {
+            guard let item = library.items.first(where: { $0.id == job.id }) else {
+                jobs.removeAll { $0.id == job.id }
+                continue
+            }
+            // Something about this one keeps closing the app: don't try forever.
+            guard job.starts < 5 else {
+                jobs.removeAll { $0.id == job.id }
+                errors[job.id] = "This recording stopped partway several times. Tap Process again to retry."
+                continue
+            }
+            current = job.id
+            change(job.id) { $0.starts += 1 }
             status = Status(stage: "Starting…", progress: nil)
             let activity = BackgroundActivity("Processing \(item.timestamp)")
-            var cancelled = false
             do {
-                try await process(item)
+                try await process(item, transcribed: job.transcribed)
                 finishedCount += 1
+                jobs.removeAll { $0.id == job.id }
             } catch is CancellationError {
-                cancelled = true
+                // Cancelled by the user: the list is already empty.
             } catch {
-                errors[id] = error.localizedDescription
+                if case AIError.leftScreen = error {
+                    change(job.id) { $0.needsScreen = true; $0.starts = 0 }
+                } else if !BackgroundWork.shared.onScreen {
+                    // Most things that fail off screen work once the app is open.
+                    change(job.id) { $0.needsScreen = true }
+                } else {
+                    errors[job.id] = error.localizedDescription
+                    jobs.removeAll { $0.id == job.id }
+                }
             }
             activity.end()
-            if cancelled { break }
         }
         current = nil
         status = nil
         worker = nil
+        BackgroundWork.shared.finish()
+        if !jobs.isEmpty {
+            // Came back, or got something new, while this was winding down.
+            if BackgroundWork.shared.onScreen { cameBack() } else { BackgroundWork.shared.planForCharging() }
+        }
     }
 
-    private func process(_ item: LibraryItem) async throws {
+    private func process(_ item: LibraryItem, transcribed: Bool) async throws {
+        var voices: RecordingVoices?
+        if !transcribed || library.details(for: item)?.segments.isEmpty != false {
+            voices = try await transcribe(item)
+            ListeningProgress.removeAll(except: jobs.map(\.id).filter { $0 != item.id })
+            change(item.id) { $0.transcribed = true; $0.starts = 0 }
+            try Task.checkCancellation()
+        }
+        guard library.details(for: item)?.segments.isEmpty == false else { return }
+        try await summarize(item, voices: voices)
+    }
+
+    /// Writes the transcript, with everyone's name in it as far as the app knows them.
+    private func transcribe(_ item: LibraryItem) async throws -> RecordingVoices? {
         library.ensureLocal(item.audioURL)
 
         // 1. Who talks when, by the sound of their voice.
@@ -119,7 +218,8 @@ final class Processor {
             // The speech and language models don't fit in memory together.
             engine.unloadHFModel()
             segments = try await MixedTranscriber.transcribe(audio, speech: speech, turns: turns,
-                                                             models: SpeechModelStore.folder) { [weak self] p in
+                                                             models: SpeechModelStore.folder,
+                                                             saved: ListeningProgress.file(for: item.id)) { [weak self] p in
                 self?.status = Status(stage: "Transcribing English and Bangla…", progress: p)
             }
             localeID = settings.languageID
@@ -148,28 +248,35 @@ final class Processor {
             try library.write("", to: item.transcriptURL)
             try library.writeDetails(details, for: item)
             library.refresh()
-            return
+            return nil
         }
         // Save the transcript straight away, so it survives a later failure.
-        let transcript = TranscriptText.format(segments)
-        try library.write(transcript, to: item.transcriptURL)
+        try library.write(TranscriptText.format(segments), to: item.transcriptURL)
         try library.writeDetails(details, for: item)
         library.refresh()
-        try Task.checkCancellation()
+        return voices
+    }
 
-        // 3. Summary, then title and action items from it.
+    /// The summary, then the title, action items and mind map.
+    private func summarize(_ item: LibraryItem, voices: RecordingVoices?) async throws {
+        var details = library.details(for: item) ?? RecordingDetails()
+        let transcript = TranscriptText.forModel(details.segments, engine.kind)
         status = Status(stage: "Summarizing with \(engine.engineDescription)…", progress: 0)
         let summary: String
         do {
             summary = try await Analysis.summarize(transcript, style: settings.summaryStyle, engine: engine) { [weak self] p in
                 self?.status = Status(stage: "Summarizing with \(self?.engine.engineDescription ?? "")…", progress: p)
             }
+        } catch AIError.leftScreen {
+            throw AIError.leftScreen
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             library.refresh()
             throw ProcessingError.summaryFailed(error.localizedDescription)
         }
         status = Status(stage: "Finding action items…", progress: nil)
-        if let insights = try? await Analysis.insights(summary: summary, engine: engine) {
+        if let insights = try await optional({ try await Analysis.insights(summary: summary, engine: self.engine) }) {
             if details.titleIsMine != true {
                 details.title = insights.title.trimmingCharacters(in: .whitespacesAndNewlines)
             }
@@ -178,7 +285,9 @@ final class Processor {
         details.snippet = Analysis.snippet(from: summary)
 
         status = Status(stage: "Drawing the mind map…", progress: nil)
-        if let map = try? await Analysis.mindMap(transcript: transcript, summary: summary, engine: engine) {
+        if let map = try await optional({
+            try await Analysis.mindMap(transcript: transcript, summary: summary, engine: self.engine)
+        }) {
             try? library.saveMindMap(map, for: item)
         }
 
@@ -203,6 +312,32 @@ final class Processor {
             for (voice, label) in voices.labels {
                 if let name = named.labels[voice], name != label { try library.renameSpeaker(label, to: name, in: item) }
             }
+        }
+    }
+
+    /// Roughly how far along the current recording is, for the Live Activity.
+    private func overall(_ status: Status) -> Double {
+        let within = status.progress ?? 0
+        return switch status.stage {
+        case let stage where stage.hasPrefix("Recognizing"): 0.02 + 0.13 * within
+        case let stage where stage.hasPrefix("Transcribing"): 0.15 + 0.6 * within
+        case let stage where stage.hasPrefix("Summarizing"): 0.75 + 0.1 * within
+        case let stage where stage.hasPrefix("Finding action"): 0.87
+        case let stage where stage.hasPrefix("Drawing"): 0.92
+        default: 0
+        }
+    }
+
+    /// Nil if it fails, but leaving the screen isn't failing: that's done again later.
+    private func optional<T>(_ work: () async throws -> T) async throws -> T? {
+        do {
+            return try await work()
+        } catch AIError.leftScreen {
+            throw AIError.leftScreen
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return nil
         }
     }
 
@@ -248,8 +383,7 @@ final class Processor {
         activity.end()
         current = nil
         status = nil
-        // Anything added in the meantime.
-        if !queue.isEmpty, worker == nil { worker = Task { [weak self] in await self?.run() } }
+        carryOn()                                       // anything added in the meantime
     }
 
     /// Make (or remake) just the mind map of a processed recording.
@@ -257,7 +391,7 @@ final class Processor {
         guard !mindMapping.contains(item.id) else { return }
         mindMapping.insert(item.id)
         defer { mindMapping.remove(item.id) }
-        let transcript = library.text(at: item.transcriptURL) ?? ""
+        let transcript = library.details(for: item).map { TranscriptText.forModel($0.segments, engine.kind) } ?? ""
         let summary = library.text(at: item.summaryURL).map(Self.summaryBody) ?? ""
         guard !transcript.isEmpty || !summary.isEmpty else { return }
         do {
@@ -326,10 +460,13 @@ final class RecordingChat {
         for attempt in 0..<2 {
             do {
                 if session == nil || attempt > 0 {
-                    session = try await engine.session(instructions: instructions(for: question))
+                    let instructions = instructions(for: question)
+                    session = try await engine.onScreenOnly { try await self.engine.session(instructions: instructions) }
                 }
                 guard let session else { return }
-                let response = try await session.respond(to: question, options: GenerationOptions(temperature: 0.3))
+                let response = try await engine.onScreenOnly(again: false) {
+                    try await session.respond(to: question, options: GenerationOptions(temperature: 0.3))
+                }
                 messages.append(Message(role: .assistant, text: AIEngine.cleaned(response.content)))
                 return
             } catch {
@@ -340,7 +477,7 @@ final class RecordingChat {
     }
 
     private func instructions(for question: String) -> String {
-        let transcript = library.text(at: item.transcriptURL) ?? ""
+        let transcript = library.details(for: item).map { TranscriptText.forModel($0.segments, engine.kind) } ?? ""
         let summary = library.text(at: item.summaryURL).map(Processor.summaryBody) ?? ""
         let budget = engine.inputBudgetCharacters * 2 / 3
         var material: String

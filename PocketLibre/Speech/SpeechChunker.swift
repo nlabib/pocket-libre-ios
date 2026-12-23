@@ -12,7 +12,7 @@ struct SpeechRange: Equatable, Sendable {
 }
 
 /// What a model heard in one piece of audio.
-struct Heard: Sendable {
+struct Heard: Codable, Sendable {
     var text: String
     /// Average log-probability per word piece: near 0 is sure, below -1 is guessing.
     var confidence: Double

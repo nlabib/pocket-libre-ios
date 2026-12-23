@@ -148,6 +148,14 @@ enum TranscriptText {
         segments.map { "[\(time($0.start))] \($0.speaker): \($0.text)" }.joined(separator: "\n")
     }
 
+    /// The same, with Bangla in Bangla script where the model knows it: open
+    /// models understand that far better than Bangla spelled in English letters.
+    /// Apple's model doesn't list Bangla, so it gets the English letters.
+    static func forModel(_ segments: [TranscriptSegment], _ kind: EngineKind) -> String {
+        guard kind == .huggingFace else { return format(segments) }
+        return segments.map { "[\(time($0.start))] \($0.speaker): \($0.original ?? $0.text)" }.joined(separator: "\n")
+    }
+
     /// The start of every line, in seconds.
     static func lineTimes(_ transcript: String) -> [Double] {
         transcript.split(separator: "\n").compactMap { line in

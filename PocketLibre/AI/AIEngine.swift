@@ -8,6 +8,7 @@ import MLXLMCommon
 import Observation
 import os
 import Tokenizers
+import UIKit
 
 enum EngineKind: String, CaseIterable, Identifiable {
     case apple
@@ -35,36 +36,56 @@ struct HFModelOption: Identifiable {
     let approxGB: Double
     let configuration: ModelConfiguration
 
-    /// All small enough to load well inside iOS's per-app memory limit, with
-    /// room left for the transcript being summarized.
+    /// From the most capable to the smallest. `recommended` picks the one that
+    /// suits this iPhone's memory.
     static let all: [HFModelOption] = [
+        HFModelOption(id: LLMRegistry.gemma4_e4b_it_4bit.name,
+                      name: "Gemma 4 E4B",
+                      detail: "Google's model for phones. Understood mixed Bangla and English best in our test. For iPhones with 12 GB of memory; a 5.2 GB download.",
+                      inputBudgetTokens: 16_000,
+                      approxGB: 5.2,
+                      configuration: LLMRegistry.gemma4_e4b_it_4bit),
+        HFModelOption(id: qwen4B.name,
+                      name: "Qwen3.5 4B",
+                      detail: "Alibaba's mid-size model, a 3.1 GB download. Lighter than Gemma, and a little less exact with Bangla.",
+                      inputBudgetTokens: 16_000,
+                      approxGB: 3.1,
+                      configuration: qwen4B),
         HFModelOption(id: LLMRegistry.lfm3_1_7b_4bit.name,
-                      name: "LFM3 1.7B (4-bit)",
-                      detail: "Liquid AI's newest small model, built for following instructions and structured output. About 1 GB. Recommended.",
+                      name: "LFM3 1.7B",
+                      detail: "Liquid AI's newest small model, built for following instructions and structured output. About 1 GB. For iPhones with less memory.",
                       inputBudgetTokens: 16_000,
                       approxGB: 1.1,
                       configuration: LLMRegistry.lfm3_1_7b_4bit),
         HFModelOption(id: LLMRegistry.qwen3_5_2b_4bit.name,
-                      name: "Qwen3.5 2B (4-bit)",
+                      name: "Qwen3.5 2B",
                       detail: "Alibaba's small Qwen. Good all-rounder, about 1.4 GB.",
                       inputBudgetTokens: 16_000,
                       approxGB: 1.5,
                       configuration: LLMRegistry.qwen3_5_2b_4bit),
         HFModelOption(id: LLMRegistry.llama3_2_3B_4bit.name,
-                      name: "Llama 3.2 3B Instruct (4-bit)",
+                      name: "Llama 3.2 3B Instruct",
                       detail: "Meta's dependable 3B model, about 1.8 GB.",
                       inputBudgetTokens: 12_000,
                       approxGB: 1.9,
                       configuration: LLMRegistry.llama3_2_3B_4bit),
         HFModelOption(id: LLMRegistry.llama3_2_1B_4bit.name,
-                      name: "Llama 3.2 1B Instruct (4-bit)",
+                      name: "Llama 3.2 1B Instruct",
                       detail: "The smallest and fastest, about 0.7 GB. Simpler summaries; use it if the others won't load.",
                       inputBudgetTokens: 12_000,
                       approxGB: 0.8,
                       configuration: LLMRegistry.llama3_2_1B_4bit),
     ]
 
-    static var defaultOption: HFModelOption { all[0] }
+    private static let qwen4B = ModelConfiguration(id: "mlx-community/Qwen3.5-4B-4bit",
+                                                   extraEOSTokens: ["<|im_end|>"])
+
+    /// iPhones sold as 12 GB report a little less than that.
+    static var defaultOption: HFModelOption {
+        let memoryGB = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
+        let id = memoryGB > 10 ? LLMRegistry.gemma4_e4b_it_4bit.name : LLMRegistry.lfm3_1_7b_4bit.name
+        return all.first { $0.id == id } ?? all[0]
+    }
 }
 
 enum AIError: LocalizedError {
@@ -72,6 +93,8 @@ enum AIError: LocalizedError {
     case modelNotReady
     case notEnoughMemory(String, Double, Double)
     case generation(String)
+    /// The app left the screen, where a downloaded model can't run.
+    case leftScreen
 
     var errorDescription: String? {
         switch self {
@@ -80,9 +103,12 @@ enum AIError: LocalizedError {
         case .notEnoughMemory(let name, let need, let have):
             String(format: "%@ needs about %.1f GB of memory, but iOS lets this app use about %.1f GB right now. Pick a smaller model in Settings, or close other apps and try again.", name, need, have)
         case .generation(let why): why
+        case .leftScreen: "This model only runs while the app is open. Come back to the app and try again."
         }
     }
 }
+
+private final class Flag: @unchecked Sendable { var isSet = false }          // only touched on the main thread
 
 /// Picks and runs the language model. Both engines go through the same
 /// Foundation Models `LanguageModelSession` API: Apple's on-device model
@@ -117,7 +143,10 @@ final class AIEngine {
 
     init() {
         kind = EngineKind(rawValue: UserDefaults.standard.string(forKey: "ai.kind") ?? "") ?? .apple
-        hfModelID = UserDefaults.standard.string(forKey: "ai.hfModel") ?? HFModelOption.defaultOption.id
+        // Someone already using a downloaded model without having picked one has
+        // the old default. Keep it, rather than fetch gigabytes unasked.
+        let old = kind == .huggingFace ? LLMRegistry.lfm3_1_7b_4bit.name : HFModelOption.defaultOption.id
+        hfModelID = UserDefaults.standard.string(forKey: "ai.hfModel") ?? old
         refreshHFState()
     }
 
@@ -167,8 +196,9 @@ final class AIEngine {
             progress: handlers)
     }
 
-    func refreshHFState() {
+    func refreshHFState(force: Bool = false) {
         if hfModel != nil { hfState = .loaded; return }
+        if force { hfState = .notDownloaded }
         let probe = makeHFModel(hfOption)
         let id = hfModelID
         Task { @MainActor [weak self] in
@@ -198,6 +228,9 @@ final class AIEngine {
         let model = makeHFModel(option)
         do {
             try await model.preload()
+        } catch is CancellationError {
+            refreshHFState(force: true)
+            throw CancellationError()
         } catch {
             hfState = .failed(error.localizedDescription)
             throw error
@@ -239,24 +272,63 @@ final class AIEngine {
         }
     }
 
+    /// Downloaded models run on the GPU, which iOS only allows on screen.
+    var needsScreen: Bool { kind == .huggingFace }
+
+    /// Runs a downloaded model only while the app is on screen. GPU work that is
+    /// still going when the app leaves would close the app, so it is stopped as
+    /// the app starts to leave, and done again if the app is back right away
+    /// (after a look at Control Center, say).
+    func onScreenOnly<T>(again: Bool = true, _ work: @escaping @MainActor () async throws -> T) async throws -> T {
+        guard needsScreen else { return try await work() }
+        while true {
+            while UIApplication.shared.applicationState == .inactive {
+                try await Task.sleep(for: .milliseconds(200))
+            }
+            guard UIApplication.shared.applicationState == .active else { throw AIError.leftScreen }
+            let leaving = Flag()
+            let task = Task { @MainActor in try await work() }
+            let observer = NotificationCenter.default.addObserver(
+                forName: UIApplication.willResignActiveNotification, object: nil, queue: nil) { _ in
+                    leaving.isSet = true
+                    task.cancel()
+                }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            do {
+                return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+            } catch {
+                try Task.checkCancellation()
+                guard leaving.isSet else { throw error }
+                guard again else { throw AIError.leftScreen }
+            }
+        }
+    }
+
     /// One-shot text answer in a fresh session.
     func respond(instructions: String, prompt: String, temperature: Double = 0.3) async throws -> String {
-        let session = try await session(instructions: instructions)
-        do {
+        try await answer {
+            let session = try await self.session(instructions: instructions)
             let response = try await session.respond(to: prompt, options: GenerationOptions(temperature: temperature))
             return Self.cleaned(response.content)
-        } catch {
-            throw AIError.generation(Self.describe(error))
         }
     }
 
     /// One-shot structured answer in a fresh session.
     func respond<T: Generable>(instructions: String, prompt: String, generating type: T.Type) async throws -> T {
-        let session = try await session(instructions: instructions)
+        try await answer {
+            let session = try await self.session(instructions: instructions)
+            return try await session.respond(to: prompt, generating: type,
+                                             options: GenerationOptions(temperature: 0.2)).content
+        }
+    }
+
+    private func answer<T>(_ work: @escaping @MainActor () async throws -> T) async throws -> T {
         do {
-            let response = try await session.respond(to: prompt, generating: type,
-                                                     options: GenerationOptions(temperature: 0.2))
-            return response.content
+            return try await onScreenOnly(work)
+        } catch let error as AIError {
+            throw error
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             throw AIError.generation(Self.describe(error))
         }
@@ -281,7 +353,7 @@ final class AIEngine {
             return "Apple's model declined this content (its safety guardrails). Try the Hugging Face model in Settings."
         }
         if text.localizedCaseInsensitiveContains("unsupportedLanguage") {
-            return "Apple's model doesn't support a language in this recording. Try Qwen3.5 2B, under Hugging Face model in Settings."
+            return "Apple's model doesn't support a language in this recording. Try Gemma 4 E4B or Qwen3.5 4B, under Hugging Face model in Settings."
         }
         return error.localizedDescription
     }

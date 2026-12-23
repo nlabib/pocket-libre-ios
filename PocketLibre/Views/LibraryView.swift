@@ -122,6 +122,7 @@ struct LibraryView: View {
             }
         }
         .scrollIndicators(.hidden)
+        .scrollClipDisabled()
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
     }
