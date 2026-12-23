@@ -20,12 +20,15 @@ struct RecordingDetails: Codable {
     var segments: [TranscriptSegment] = []
     var transcriptionLocale: String?
     var engine: String?
+    /// The names came from the words alone (versions before voice recognition).
     var speakersGuessed = false
     var processedAt: Date?
     /// First line of the summary, for list previews.
     var snippet: String?
     /// Action items ticked off in the app (by task text).
     var completedActions: [String]?
+    /// The user wrote the title, so processing again leaves it alone.
+    var titleIsMine: Bool?
 }
 
 /// An action item from `<timestamp>_entities.json`.
@@ -47,6 +50,8 @@ struct LibraryItem: Identifiable, Hashable {
     var hasSummary = false
     var hasMindMap = false
     var snippet: String?
+    /// Who talks, and for how long; the most talkative first.
+    var speakers: [SpeakerTime] = []
 
     var id: String { "\(date)/\(timestamp)" }
     var audioURL: URL { folder.appendingPathComponent("\(timestamp).mp3") }
@@ -61,6 +66,19 @@ struct LibraryItem: Identifiable, Hashable {
         if let title, !title.isEmpty { return title }
         if let startDate { return startDate.formatted(date: .omitted, time: .shortened) }
         return timestamp
+    }
+}
+
+struct SpeakerTime: Hashable, Identifiable {
+    let name: String
+    let seconds: Double
+    var id: String { name }
+
+    static func all(in segments: [TranscriptSegment]) -> [SpeakerTime] {
+        var time: [String: Double] = [:]
+        for segment in segments { time[segment.speaker, default: 0] += max(segment.end - segment.start, 0) }
+        return time.map { SpeakerTime(name: $0.key, seconds: $0.value) }
+            .sorted { ($0.seconds, $1.name) > ($1.seconds, $0.name) }
     }
 }
 
@@ -198,6 +216,7 @@ final class Library {
                 if names.contains("\(ts).pocket.json"), let details = Self.details(at: item.detailsURL) {
                     item.title = details.title
                     item.snippet = details.snippet
+                    item.speakers = SpeakerTime.all(in: details.segments)
                     if item.durationSeconds == nil, let last = details.segments.last {
                         item.durationSeconds = Int(last.end.rounded())
                     }
@@ -375,14 +394,53 @@ final class Library {
         try? writeDetails(details, for: item)
     }
 
-    /// Rename a speaker everywhere: the app's details, the transcript and the
+    /// Changes who says what, in the app's details, the transcript and the
     /// transcript copy inside the summary file.
+    func relabel(_ item: LibraryItem, speaker: (TranscriptSegment) -> String) throws {
+        guard var details = details(for: item) else { return }
+        for index in details.segments.indices { details.segments[index].speaker = speaker(details.segments[index]) }
+        details.speakersGuessed = false
+        try save(details, transcriptOf: item)
+    }
+
+    /// Gives a speaker a name. "Speaker 2" is also replaced in the summary,
+    /// action items and mind map; a real name isn't, as it could be part of a sentence.
     func renameSpeaker(_ old: String, to new: String, in item: LibraryItem) throws {
-        let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name != old, var details = details(for: item) else { return }
-        for index in details.segments.indices where details.segments[index].speaker == old {
-            details.segments[index].speaker = name
+        guard old != new else { return }
+        try relabel(item) { $0.speaker == old ? new : $0.speaker }
+        guard SpeakerName.isUnnamed(old), old != "Speaker" else { return }
+        for url in [item.summaryURL, item.entitiesURL, item.mindMapURL] {
+            guard let document = text(at: url) else { continue }
+            let name = url.pathExtension == "json" ? Self.jsonEscaped(new) : new
+            let changed = document.replacing(try Regex("\\b\(old)\\b"), with: name)
+            if changed != document { try write(changed, to: url) }
         }
+        refresh()
+    }
+
+    private static func jsonEscaped(_ text: String) -> String {
+        guard let data = try? JSONEncoder().encode(text) else { return text }
+        return String(String(decoding: data, as: UTF8.self).dropFirst().dropLast())
+    }
+
+    /// Corrects the words of one line.
+    func editLine(_ segment: TranscriptSegment, text: String, in item: LibraryItem) throws {
+        guard var details = details(for: item),
+              let index = details.segments.firstIndex(where: { $0.id == segment.id }) else { return }
+        details.segments[index].text = text
+        details.segments[index].original = nil
+        try save(details, transcriptOf: item)
+    }
+
+    func rename(_ item: LibraryItem, to title: String) throws {
+        var details = details(for: item) ?? RecordingDetails()
+        details.title = title
+        details.titleIsMine = true
+        try writeDetails(details, for: item)
+        refresh()
+    }
+
+    private func save(_ details: RecordingDetails, transcriptOf item: LibraryItem) throws {
         try writeDetails(details, for: item)
         let transcript = TranscriptText.format(details.segments)
         try write(transcript, to: item.transcriptURL)

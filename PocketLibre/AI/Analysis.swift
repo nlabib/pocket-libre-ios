@@ -69,20 +69,6 @@ enum SummaryStyle: String, CaseIterable, Identifiable {
 // MARK: - Structured output
 
 @Generable
-struct SpeakerChange {
-    @Guide(description: "Number of the line where this speaker starts talking")
-    var line: Int
-    @Guide(description: "Speaker label: a role like Host, Manager, Customer, or Speaker 1, Speaker 2 if unclear")
-    var speaker: String
-}
-
-@Generable
-struct SpeakerChanges {
-    @Guide(description: "Every line where the speaker changes, in order. Always include the first line.")
-    var changes: [SpeakerChange]
-}
-
-@Generable
 struct ActionItem {
     var owner: String
     var task: String
@@ -267,68 +253,12 @@ enum Analysis {
         return answer
     }
 
-    /// Guess who is speaking from the text alone (no voice analysis on iOS).
-    /// Labels are a best guess and the app marks them as such.
-    static func labelSpeakers(_ segments: [TranscriptSegment], engine: AIEngine) async throws -> [TranscriptSegment] {
-        guard segments.count > 1 else { return segments }
-        let lines = segments.enumerated().map { "\($0.offset): [\(TranscriptText.time($0.element.start))] \($0.element.text)" }
-        let groups = chunkLines(lines, limit: engine.inputBudgetCharacters / 2)
-
-        var changes: [Int: String] = [:]
-        var known: [String] = []
-        for group in groups {
-            var prompt = """
-                Identify the speakers in this transcript of a recorded conversation. Each line is numbered. \
-                Use speaking patterns, context and turn-taking to find where the speaker changes. \
-                If there is only one speaker, return just the first line.
-                """
-            if !known.isEmpty {
-                prompt += "\nSpeakers identified so far (reuse these labels): \(known.joined(separator: ", "))."
-            }
-            prompt += "\n\n" + group.joined(separator: "\n")
-            let result = try await engine.respond(
-                instructions: "You identify distinct speakers in transcripts. Reply only with the requested structure.",
-                prompt: prompt, generating: SpeakerChanges.self)
-            for change in result.changes where change.line >= 0 && change.line < segments.count {
-                let label = change.speaker.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !label.isEmpty else { continue }
-                changes[change.line] = label
-                if !known.contains(label) { known.append(label) }
-            }
-        }
-        guard !changes.isEmpty else { return segments }
-
-        var labeled = segments
-        var current = changes[changes.keys.min() ?? 0] ?? "Speaker 1"
-        for index in labeled.indices {
-            if let label = changes[index] { current = label }
-            labeled[index].speaker = current
-        }
-        return mergeConsecutive(labeled)
-    }
-
-    private static func chunkLines(_ lines: [String], limit: Int) -> [[String]] {
-        var groups: [[String]] = []
-        var current: [String] = []
-        var size = 0
-        for line in lines {
-            if size + line.count > limit, !current.isEmpty {
-                groups.append(current)
-                current = []
-                size = 0
-            }
-            current.append(line)
-            size += line.count + 1
-        }
-        if !current.isEmpty { groups.append(current) }
-        return groups
-    }
-
-    /// Merge consecutive segments from the same speaker, unless that makes one too long.
+    /// Joins short lines in a row from one person, keeping each short enough
+    /// to read at a glance and to jump to.
     static func mergeConsecutive(_ segments: [TranscriptSegment]) -> [TranscriptSegment] {
         var merged: [TranscriptSegment] = []
         for segment in segments {
-            if var last = merged.last, last.speaker == segment.speaker, segment.end - last.start < 60 {
+            if var last = merged.last, last.speaker == segment.speaker, segment.start - last.end < 3, segment.end - last.start < 25 {
                 last.end = segment.end
                 if last.original != nil || segment.original != nil {
                     last.original = (last.original ?? last.text) + " " + (segment.original ?? segment.text)

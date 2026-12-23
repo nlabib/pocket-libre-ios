@@ -55,7 +55,6 @@ enum DemoContent {
             details.segments = segments
             details.transcriptionLocale = "en-US"
             details.engine = "Apple Intelligence (on device)"
-            details.speakersGuessed = true
             details.processedAt = Date()
             details.snippet = Analysis.snippet(from: sample.summary)
             details.completedActions = sample.done

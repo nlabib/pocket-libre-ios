@@ -13,22 +13,23 @@ struct PocketLibreApp: App {
 }
 
 struct RootView: View {
+    private enum Screen { case library, people, pocket, settings }
+
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @State private var tab = Screen.library
     @State private var showOnboarding = !UserDefaults.standard.bool(forKey: "onboarded")
 
     var body: some View {
-        TabView {
-            Tab("Pocket", systemImage: "waveform.circle") {
-                DeviceView()
-            }
-            Tab("Library", systemImage: "books.vertical") {
-                LibraryView()
-            }
-            Tab("Settings", systemImage: "gearshape") {
-                SettingsView()
-            }
+        TabView(selection: $tab) {
+            Tab("Library", systemImage: "waveform", value: Screen.library) { LibraryView() }
+            Tab("People", systemImage: "person.2", value: Screen.people) { PeopleView() }
+            Tab("Pocket", systemImage: "dot.radiowaves.left.and.right", value: Screen.pocket) { DeviceView() }
+            Tab("Settings", systemImage: "gearshape", value: Screen.settings) { SettingsView() }
         }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory(isEnabled: model.syncing || model.processor.current != nil) { WorkingBar() }
+        .onAppear { if model.library.items.isEmpty { tab = .pocket } }
         .overlay(alignment: .top) {
             if let banner = model.banner {
                 BannerView(banner: banner) { model.banner = nil }
@@ -56,6 +57,29 @@ struct RootView: View {
     }
 }
 
+/// What the app is busy with, above the tab bar on every screen.
+private struct WorkingBar: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let progress = model.processor.status?.progress {
+                ProgressView(value: progress).progressViewStyle(.circular).controlSize(.small)
+            } else {
+                ProgressView().controlSize(.small)
+            }
+            Text(model.processor.status?.stage ?? model.syncText ?? "Working…")
+                .font(.subheadline)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if !model.processor.queue.isEmpty {
+                Text("\(model.processor.queue.count) waiting").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+}
+
 struct BannerView: View {
     let banner: AppModel.Banner
     let dismiss: () -> Void
@@ -74,7 +98,6 @@ struct BannerView: View {
             .foregroundStyle(.secondary)
         }
         .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .shadow(radius: 6, y: 2)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
     }
 }

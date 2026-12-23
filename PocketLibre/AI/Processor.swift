@@ -13,7 +13,7 @@ enum ProcessingError: LocalizedError {
     }
 }
 
-/// Transcribes, labels speakers and summarizes recordings one at a time,
+/// Transcribes, recognizes voices and summarizes recordings one at a time,
 /// writing every result next to the recording as soon as it exists.
 @MainActor
 @Observable
@@ -37,8 +37,10 @@ final class Processor {
     @ObservationIgnored private let engine: AIEngine
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let speechModels: SpeechModelStore
+    @ObservationIgnored private let speakers: Speakers
 
-    init(library: Library, engine: AIEngine, settings: AppSettings, speechModels: SpeechModelStore) {
+    init(library: Library, engine: AIEngine, settings: AppSettings, speechModels: SpeechModelStore, speakers: Speakers) {
+        self.speakers = speakers
         self.speechModels = speechModels
         self.library = library
         self.engine = engine
@@ -51,7 +53,7 @@ final class Processor {
         guard !isPending(item.id) else { return }
         errors[item.id] = nil
         queue.append(item.id)
-        if worker == nil {
+        if worker == nil, current == nil {
             worker = Task { [weak self] in await self?.run() }
         }
     }
@@ -66,6 +68,7 @@ final class Processor {
             let id = queue.removeFirst()
             current = id
             guard let item = library.items.first(where: { $0.id == id }) else { continue }
+            status = Status(stage: "Starting…", progress: nil)
             let activity = BackgroundActivity("Processing \(item.timestamp)")
             var cancelled = false
             do {
@@ -87,61 +90,71 @@ final class Processor {
     private func process(_ item: LibraryItem) async throws {
         library.ensureLocal(item.audioURL)
 
-        // 1. Transcribe (on device).
-        status = Status(stage: "Transcribing…", progress: 0)
-        let raw: [TranscriptSegment]
-        let localeID: String
-        if settings.languageID == AppSettings.mixedLanguageID {
-            guard speechModels.state == .ready,
-                  let voiceDetector = Bundle.main.url(forResource: "silero-vad-v6.2.0", withExtension: "bin") else {
-                throw ProcessingError.speechModelsMissing
+        // 1. Who talks when, by the sound of their voice.
+        let mixed = settings.languageID == AppSettings.mixedLanguageID
+        if mixed, speechModels.state != .ready { throw ProcessingError.speechModelsMissing }
+        var audio: SpeechAudio?
+        var speech: [SpeechRange] = []
+        var voices: RecordingVoices?
+        if settings.recognizeVoices || mixed {
+            status = Status(stage: "Finding the talking…", progress: nil)
+            let loaded = try await SpeechAudio.load(item.audioURL)
+            speech = try await VoiceAnalyzer.speech(in: loaded, detector: try Self.model("silero-vad-v6.2.0"))
+            audio = loaded
+            if settings.recognizeVoices {
+                do {
+                    voices = try await listen(to: loaded, speech: speech)
+                } catch where !(error is CancellationError) {
+                    voices = nil                        // a transcript without names beats none
+                }
             }
+        }
+        let turns = voices?.turns ?? []
+
+        // 2. Transcribe (on device).
+        status = Status(stage: "Transcribing…", progress: 0)
+        var segments: [TranscriptSegment]
+        let localeID: String
+        if mixed, let audio {
             // The speech and language models don't fit in memory together.
             engine.unloadHFModel()
-            raw = try await MixedTranscriber.transcribe(item.audioURL, models: SpeechModelStore.folder,
-                                                        voiceDetector: voiceDetector) { [weak self] p in
+            segments = try await MixedTranscriber.transcribe(audio, speech: speech, turns: turns,
+                                                             models: SpeechModelStore.folder) { [weak self] p in
                 self?.status = Status(stage: "Transcribing English and Bangla…", progress: p)
             }
             localeID = settings.languageID
         } else {
             let preferred = settings.languageID.isEmpty ? Locale.current : Locale(identifier: settings.languageID)
-            let (segments, locale) = try await Transcriber.transcribe(item.audioURL, locale: preferred) { [weak self] p in
+            let (lines, locale) = try await Transcriber.transcribe(item.audioURL, locale: preferred, turns: turns) { [weak self] p in
                 self?.status = Status(stage: "Transcribing…", progress: p)
             }
-            raw = segments
+            segments = lines
             localeID = locale.identifier
+        }
+        audio = nil
+        if let voices {
+            let label = Speakers.labeler(voices)
+            for index in segments.indices { segments[index].speaker = label(segments[index]) ?? segments[index].speaker }
+            segments = Analysis.mergeConsecutive(segments)
+            try speakers.book.save(voices, for: item.id)
         }
         var details = library.details(for: item) ?? RecordingDetails()
         details.transcriptionLocale = localeID
         details.speakersGuessed = false
-        details.segments = raw
-        guard !raw.isEmpty else {
-            details.title = "No speech"
+        details.segments = segments
+        guard !segments.isEmpty else {
+            if details.titleIsMine != true { details.title = "No speech" }
             details.processedAt = Date()
             try library.write("", to: item.transcriptURL)
             try library.writeDetails(details, for: item)
             library.refresh()
             return
         }
-        // Save the plain transcript straight away, so it survives a later failure.
-        try library.write(TranscriptText.format(raw), to: item.transcriptURL)
-        try library.writeDetails(details, for: item)
-        library.refresh()
-        try Task.checkCancellation()
-
-        // 2. Speakers (a guess from the text; optional).
-        var segments = raw
-        if settings.labelSpeakers {
-            status = Status(stage: "Working out who's speaking…", progress: nil)
-            if let labeled = try? await Analysis.labelSpeakers(raw, engine: engine) {
-                segments = labeled
-                details.speakersGuessed = true
-            }
-        }
+        // Save the transcript straight away, so it survives a later failure.
         let transcript = TranscriptText.format(segments)
-        details.segments = segments
         try library.write(transcript, to: item.transcriptURL)
         try library.writeDetails(details, for: item)
+        library.refresh()
         try Task.checkCancellation()
 
         // 3. Summary, then title and action items from it.
@@ -157,7 +170,9 @@ final class Processor {
         }
         status = Status(stage: "Finding action items…", progress: nil)
         if let insights = try? await Analysis.insights(summary: summary, engine: engine) {
-            details.title = insights.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if details.titleIsMine != true {
+                details.title = insights.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
             try? library.writeJSON(Analysis.entitiesJSON(insights), to: item.entitiesURL)
         }
         details.snippet = Analysis.snippet(from: summary)
@@ -170,10 +185,71 @@ final class Processor {
         details.engine = engine.engineDescription
         details.processedAt = Date()
 
-        let document = "# \(item.timestamp) (\(Self.stamp()))\n\n\(summary)\n\n---\n\n## Full Transcript\n\n\(transcript)"
+        // Names, words and the title may have been corrected while this ran.
+        if let edited = library.details(for: item) {
+            details.segments = edited.segments
+            details.completedActions = edited.completedActions
+            if edited.titleIsMine == true {
+                details.title = edited.title
+                details.titleIsMine = true
+            }
+        }
+        let document = "# \(item.timestamp) (\(Self.stamp()))\n\n\(summary)\n\n---\n\n## Full Transcript\n\n"
+            + TranscriptText.format(details.segments)
         try library.write(document, to: item.summaryURL)
         try library.writeDetails(details, for: item)
         library.refresh()
+        if let voices, let named = speakers.book.voices(in: item.id) {
+            for (voice, label) in voices.labels {
+                if let name = named.labels[voice], name != label { try library.renameSpeaker(label, to: name, in: item) }
+            }
+        }
+    }
+
+    private static func model(_ name: String) throws -> URL {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "bin") else { throw SpeechEngineError.modelDidNotLoad }
+        return url
+    }
+
+    private func listen(to audio: SpeechAudio, speech: [SpeechRange]) async throws -> RecordingVoices {
+        status = Status(stage: "Recognizing voices…", progress: 0)
+        let windows = try await VoiceAnalyzer.windows(in: audio, speech: speech,
+                                                      model: try Self.model("voiceprint-campplus")) { [weak self] p in
+            self?.status = Status(stage: "Recognizing voices…", progress: p)
+        }
+        let people = speakers.book.people
+        return await Task.detached {
+            var voices = RecordingVoices(windows: windows)
+            voices.labels = VoiceMatcher.labels(voices, among: people)
+            return voices
+        }.value
+    }
+
+    /// Recognizes the voices in a recording that was transcribed before the
+    /// app could do that, keeping its transcript and summary.
+    func recognizeVoices(in item: LibraryItem) async {
+        guard current == nil, queue.isEmpty else {
+            errors[item.id] = "Wait for the other recordings to finish first."
+            return
+        }
+        current = item.id
+        errors[item.id] = nil
+        let activity = BackgroundActivity("Recognizing voices in \(item.timestamp)")
+        do {
+            status = Status(stage: "Finding the talking…", progress: nil)
+            library.ensureLocal(item.audioURL)
+            let audio = try await SpeechAudio.load(item.audioURL)
+            let speech = try await VoiceAnalyzer.speech(in: audio, detector: try Self.model("silero-vad-v6.2.0"))
+            try speakers.apply(try await listen(to: audio, speech: speech), to: item)
+            finishedCount += 1
+        } catch {
+            errors[item.id] = error.localizedDescription
+        }
+        activity.end()
+        current = nil
+        status = nil
+        // Anything added in the meantime.
+        if !queue.isEmpty, worker == nil { worker = Task { [weak self] in await self?.run() } }
     }
 
     /// Make (or remake) just the mind map of a processed recording.

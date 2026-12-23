@@ -20,7 +20,8 @@ enum TranscriptionError: LocalizedError {
 /// language model is downloaded once by the system and shared between apps.
 @MainActor
 enum Transcriber {
-    static func transcribe(_ url: URL, locale preferred: Locale,
+    /// - turns: who talks when, if known; each line then has one speaker.
+    static func transcribe(_ url: URL, locale preferred: Locale, turns: [SpeakerTurn] = [],
                            progress: @escaping (Double) -> Void) async throws
         -> (segments: [TranscriptSegment], locale: Locale) {
         guard SpeechTranscriber.isAvailable else { throw TranscriptionError.unavailable }
@@ -47,7 +48,7 @@ enum Transcriber {
         let collector = Task { @MainActor () throws -> [TranscriptSegment] in
             var segments: [TranscriptSegment] = []
             for try await result in transcriber.results where result.isFinal {
-                segments.append(contentsOf: sentences(in: result))
+                segments.append(contentsOf: sentences(in: result, turns: turns))
                 if duration > 0 {
                     progress(min(result.range.end.seconds / duration, 1))
                 }
@@ -72,11 +73,12 @@ enum Transcriber {
 
     /// Split a result (often a long passage) into sentences, using the
     /// per-word audio time ranges for their start and end.
-    private static func sentences(in result: SpeechTranscriber.Result) -> [TranscriptSegment] {
+    private static func sentences(in result: SpeechTranscriber.Result, turns: [SpeakerTurn]) -> [TranscriptSegment] {
         var out: [TranscriptSegment] = []
         var text = ""
         var start: Double?
         var end = result.range.end.seconds
+        var talking: Int?
 
         func flush() {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -92,6 +94,9 @@ enum Transcriber {
         for run in attributed.runs {
             let piece = String(attributed[run.range].characters)
             if let range = run[AttributeScopes.SpeechAttributes.TimeRangeAttribute.self] {
+                let speaker = SpeakerGrouping.speaker(from: range.start.seconds, to: range.end.seconds, in: turns)
+                if speaker != talking { flush() }
+                talking = speaker
                 if start == nil { start = range.start.seconds }
                 end = range.end.seconds
             }

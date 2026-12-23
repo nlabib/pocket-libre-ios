@@ -1,17 +1,5 @@
 import SwiftUI
 
-/// Colors for branches and speakers, picked by a stable hash of the name.
-enum Palette {
-    static let colors: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .indigo, .mint]
-
-    static func color(for name: String) -> Color {
-        let sum = name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
-        return colors[sum % colors.count]
-    }
-
-    static func color(at index: Int) -> Color { colors[index % colors.count] }
-}
-
 /// How map text looks, and how much room it takes.
 private enum MapStyle {
     static func font(_ part: MindMapLayout.Part) -> UIFont {
@@ -339,7 +327,7 @@ struct MindMapPane: View {
                     Text(model.processor.errors[item.id] ?? "Make one with \(model.engine.engineDescription), on this iPhone.")
                 } actions: {
                     Button("Make a mind map") { Task { await remake() } }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.glassProminent)
                         .disabled(!item.hasTranscript)
                 }
             }
@@ -387,7 +375,7 @@ struct MindMapPane: View {
                 } label: {
                     Label("Play from \(TranscriptText.time(time))", systemImage: "play.fill").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
             }
             Spacer(minLength: 0)
         }

@@ -35,7 +35,7 @@ struct OnboardingView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.glassProminent)
             .padding()
         }
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
@@ -67,6 +67,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Point(icon: "antenna.radiowaves.left.and.right", text: "Recordings come straight off your Pocket over Bluetooth.")
                 Point(icon: "waveform", text: "A speech model on this iPhone writes the transcript. For English mixed with Bangla, choose it in Settings.")
+                Point(icon: "person.wave.2", text: "Name someone once, and the app knows their voice in later recordings.")
                 Point(icon: "sparkles", text: "Summaries, action items and mind maps come from an AI model running on this iPhone.")
                 Point(icon: "icloud.slash", text: "No account, no subscription, nothing uploaded.")
             }
@@ -102,7 +103,7 @@ struct OnboardingView: View {
                     .autocorrectionDisabled()
                     .font(.body.monospaced())
                     .padding(10)
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
                 if !keyDraft.isEmpty && !SessionKey.isValid(keyDraft) {
                     Text("Session keys are 16 letters and digits.").font(.caption).foregroundStyle(.orange)
                 }

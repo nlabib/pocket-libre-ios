@@ -10,14 +10,17 @@ tool does. Then it transcribes, labels speakers and summarizes **on the iPhone**
   conversations that mix **English and Bangla**, which Apple's model doesn't
   support, two open Whisper models run on the iPhone's GPU instead, and the
   Bangla is spelled in English letters ("aapni kemon achen?").
-- **Summaries, action items, speaker guesses, questions:** your choice of
+- **People:** a small voice model tells speakers apart by how they sound. Name
+  someone once and the app recognizes them in your other recordings. Their
+  voices are in the People tab, on this iPhone only.
+- **Summaries, action items, questions:** your choice of
   - **Apple Intelligence**, the on-device Foundation Model, with nothing to download, or
   - **a small Hugging Face model** running on the iPhone's GPU through MLX:
     LFM3 1.7B, Qwen3.5 2B, Llama 3.2 3B or Llama 3.2 1B (0.7–1.8 GB). It's downloaded once,
     then works offline.
 
 For each recording you get a summary, checkable action items, a mind map,
-a transcript you can search, with speakers you can rename and lines you can
+a transcript you can search and correct, with everyone's name on it and lines you can
 tap to jump to that moment, and a chat to ask questions about it.
 
 Both models go through the same Foundation Models `LanguageModelSession` API.
@@ -83,7 +86,7 @@ usually survive a reinstall; if one doesn't, paste the key again.
 | TestFlight / App Store | No | Yes ([guide](docs/SETUP.md#7-testflight-paid-account)) |
 
 **WiFi transfer (paid account):** the project already asks for the Hotspot
-Configuration capability. Turn on **Settings › Transfer › Use the Pocket's
+Configuration capability. Turn on **Settings › Pocket › Use the Pocket's
 WiFi for long recordings** in the app. Recordings of two minutes or more then go over the
 Pocket's hidden access point. If anything fails, the app falls back to Bluetooth.
 
@@ -98,13 +101,16 @@ Pocket's hidden access point. If anything fails, the app falls back to Bluetooth
 | `Storage/Library.swift` | Picked-folder bookmark, desktop-compatible layout, `.downloads.json`, search |
 | `AI/Transcriber.swift` | SpeechAnalyzer file transcription, split into timed sentences |
 | `Speech/MixedTranscriber.swift` | The English + Bangla pipeline: skip silence, transcribe, improve the English, romanize |
-| `Speech/WhisperEngine.swift` | whisper.cpp wrapper: voice detection and transcription of one piece of audio |
+| `Speech/WhisperEngine.swift` | whisper.cpp wrapper: transcription of one piece of audio |
+| `Speech/VoiceAnalyzer.swift`, `VoiceprintModel.swift` | Finds the speech (Silero) and takes voiceprints of it (CAM++, run with ggml) |
+| `Speech/SpeakerGrouping.swift` | Sorts the voiceprints into people and turns |
+| `People/` | Known people, matching voices to them, naming and correcting speakers |
 | `Speech/SpeechModelStore.swift`, `ModelConverter.swift` | Downloads the models, converts the Bangla one to a compact format on the phone, checks both by SHA-256 |
 | `Speech/TranscriptMerger.swift` | Keeps one model's Bangla and the other's English |
 | `Speech/Banglish.swift`, `BanglishLexicon.swift` | Bangla script to English letters |
 | `MindMap/` | Mind map model, clean-up and layout |
 | `AI/AIEngine.swift` | Apple model vs MLX/Hugging Face model, model download, sessions |
-| `AI/Analysis.swift` | Summary prompts (from the desktop tool), long-recording chunking, `@Generable` speaker and insight extraction |
+| `AI/Analysis.swift` | Summary prompts (from the desktop tool), long-recording chunking, `@Generable` insight and mind map extraction |
 | `AI/Processor.swift` | The processing queue and the per-recording chat |
 
 The Bluetooth logic is a direct port of pocket-libre's tested Python. Message
@@ -118,7 +124,7 @@ much more per request, so long meetings come out more coherent with them.
 
 ## English and Bangla
 
-Choose **Settings › Transcription language › English + Bangla (Banglish)** and
+Choose **Settings › Language › English + Bangla (Banglish)** and
 download the speech models (2.1 GB once, 1.1 GB kept). Then, per recording:
 
 1. A small voice detector (Silero) finds where people talk. Silence is skipped.
@@ -131,12 +137,31 @@ download the speech models (2.1 GB once, 1.1 GB kept). Then, per recording:
 
 Summaries and mind maps of mixed conversations are written in English.
 
+## Voices
+
+1. The voice detector finds the speech, and
+   [CAM++](https://github.com/modelscope/3D-Speaker) turns every 1.5 seconds of
+   it into a voiceprint: 192 numbers that come out alike for the same person.
+2. Voiceprints that are alike become one speaker. The transcript starts a new
+   line where the speaker changes.
+3. Speakers who sound like someone in the People tab get that name. If it's
+   close but not certain, the app asks.
+4. The rest are "Speaker 1", "Speaker 2". Tap one to say who it is. The app
+   learns the voice and looks for it in your other recordings.
+
+If the app hears too many or too few people, set the number under **⋯ › How
+many people?**. To move a single line, tap its speaker and choose **Only this line**.
+
+Voiceprints can identify a person, so they are kept in the app's private
+storage, not in the recordings folder, and are left out of iCloud backups. They
+are deleted with the app. Ask people before you save their voice.
+
 ## Limitations worth knowing
 
-
-- **Speaker names are guesses.** iOS has no on-device voice diarization like
-  pyannote, so the model works out who's talking from the words alone. The app
-  marks them as guessed, and you can turn this off.
+- **Voices can be mixed up**, mostly in short replies, when people talk over
+  each other, or far from the recorder. In tests on eight ten-minute stretches of
+  real Bangla conversation, with two to ten people talking, 82% of the talking
+  time went to the right person.
 - **Processing happens while the app is open.** iOS gives a backgrounded app
   about 30 seconds, so a long transcription pauses if you leave the app and
   carries on when you come back.
@@ -183,14 +208,14 @@ app wouldn't exist.
 
 - A native iPhone app (SwiftUI) instead of a desktop tool
 - On-device transcription with Apple's SpeechAnalyzer instead of Whisper on a computer
-- Summaries, action items, speaker guesses, mind maps and Q&A from either
+- Summaries, action items, mind maps and Q&A from either
   Apple's on-device Foundation Model or a Hugging Face model running on the
   phone's GPU through MLX, both behind the same Foundation Models API
 - Long-recording handling: summarizing part by part to fit small context windows
 - Storage built for reinstalls: plain files in a folder you pick, with no
   database and nothing in the cloud
-- An interactive mind map view, an action-item checklist, renamable color-coded
-  speakers, transcript search with tap-to-seek, and a first-run setup flow
+- Recognizing people by voice, on the phone
+- An interactive mind map view, an action-item checklist, transcript search with tap-to-seek, and a first-run setup flow
 - Memory checks so large models fail politely instead of crashing the app
 - A privacy manifest and TestFlight-ready project settings
 
@@ -202,6 +227,9 @@ app wouldn't exist.
 - [OpenAI Whisper](https://github.com/openai/whisper) large-v3-turbo and
   [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT)
 - [Silero VAD](https://github.com/snakers4/silero-vad) (MIT), included in the app
+- [CAM++](https://github.com/modelscope/3D-Speaker) speaker model
+  (`speech_campplus_sv_zh_en_16k-common_advanced`, Apache 2.0) by the
+  3D-Speaker project, converted to half precision and included in the app
 
 ## License
 

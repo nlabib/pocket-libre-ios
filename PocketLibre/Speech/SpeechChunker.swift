@@ -30,17 +30,22 @@ struct Heard: Sendable {
 /// transcript line, so its time comes from the audio rather than a guess.
 enum SpeechChunker {
     /// - maxGap: a pause longer than this starts a new piece.
+    /// - speaker: who talks in a range; a different person starts a new piece.
     /// - maxLength: the model only writes about 220 tokens at a time, so longer
     ///   pieces lose their ending.
     static func pieces(from ranges: [SpeechRange], duration: Double,
-                       maxGap: Double = 0.9, maxLength: Double = 18, padding: Double = 0.2) -> [SpeechRange] {
+                       maxGap: Double = 0.9, maxLength: Double = 18, padding: Double = 0.2,
+                       speaker: (SpeechRange) -> Int? = { _ in nil }) -> [SpeechRange] {
         var joined: [SpeechRange] = []
+        var talking: Int?
         for range in ranges.sorted(by: { $0.start < $1.start }) where range.length > 0.05 {
-            if let last = joined.last, range.start - last.end <= maxGap, range.end - last.start <= maxLength {
+            let next = speaker(range)
+            if let last = joined.last, range.start - last.end <= maxGap, range.end - last.start <= maxLength, next == talking {
                 joined[joined.count - 1].end = max(last.end, range.end)
             } else {
                 joined.append(range)
             }
+            talking = next
         }
         var out: [SpeechRange] = []
         for range in joined {

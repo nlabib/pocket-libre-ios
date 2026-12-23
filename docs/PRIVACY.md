@@ -1,6 +1,6 @@
 # Privacy Policy: PocketNotes: AI Recorder (Pocket Pal)
 
-_Last updated: December 18, 2026_
+_Last updated: December 22, 2026_
 
 **Everything happens on your iPhone. Nothing leaves your phone.**
 
@@ -13,9 +13,10 @@ Nothing. The app has no account, no servers, no analytics, no advertising and no
 - **Recordings** copied from your Pocket recorder over Bluetooth or the Pocket's own Wi-Fi hotspot.
 - **Transcripts** made on your iPhone, by Apple's speech recognition or by open speech models you choose to download.
 - **Summaries, action items, mind maps and answers** made by an AI model running on your iPhone (Apple Intelligence, or an open model you choose to download).
+- **Voiceprints.** To tell speakers apart, the app turns speech into numbers that describe how each voice sounds. It uses them only to put names on speakers in your recordings. When you name someone, their voiceprint is kept so that later recordings can be labeled, along with a photo if you add one. Voiceprints are stored in the app's private storage, not in your recordings folder, and are left out of iCloud backups. You can delete a person's voice in the People tab, turn off voice recognition in Settings, or delete everything by deleting the app. Ask people before you save their voice.
 - **Settings and your Pocket's session key**, kept in the app's settings and the iOS Keychain.
 
-These files live in a folder you choose in the Files app, or in the app's own folder. You can view, move or delete them at any time in Files.
+Recordings, transcripts, summaries and mind maps live in a folder you choose in the Files app, or in the app's own folder. You can view, move or delete them at any time in Files.
 
 ## Network use
 

@@ -19,28 +19,6 @@ struct DeviceView: View {
                     ConnectionCard()
                 }
 
-                if model.syncing || model.processor.current != nil {
-                    Section("Working") {
-                        if let text = model.syncText {
-                            Label(text, systemImage: "arrow.down.circle")
-                        }
-                        if let status = model.processor.status {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Label(status.stage, systemImage: "sparkles")
-                                if let p = status.progress {
-                                    ProgressView(value: p)
-                                } else {
-                                    ProgressView().frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                            }
-                            if !model.processor.queue.isEmpty {
-                                Text("\(model.processor.queue.count) more waiting")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-
                 if device.isConnected {
                     Section {
                         if device.recordings.isEmpty {
@@ -163,7 +141,7 @@ private struct ConnectionCard: View {
                           systemImage: "arrow.down.circle.fill")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
                 .disabled(model.syncing)
             } else {
                 Button {
@@ -172,7 +150,7 @@ private struct ConnectionCard: View {
                     Label("Connect", systemImage: "antenna.radiowaves.left.and.right")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
                 .disabled(!model.hasSessionKey || device.phase == .connecting)
                 Text("Wake the Pocket and close the vendor app first; the Pocket takes one connection at a time.")
                     .font(.caption)

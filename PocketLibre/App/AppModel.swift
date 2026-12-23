@@ -12,8 +12,9 @@ final class AppSettings {
     var summaryStyle: SummaryStyle {
         didSet { defaults.set(summaryStyle.rawValue, forKey: "summaryStyle") }
     }
-    var labelSpeakers: Bool {
-        didSet { defaults.set(labelSpeakers, forKey: "labelSpeakers") }
+    /// Tell people apart by voice, and name the ones the app knows.
+    var recognizeVoices: Bool {
+        didSet { defaults.set(recognizeVoices, forKey: "recognizeVoices") }
     }
     var autoProcess: Bool {
         didSet { defaults.set(autoProcess, forKey: "autoProcess") }
@@ -34,7 +35,7 @@ final class AppSettings {
 
     init() {
         summaryStyle = SummaryStyle(rawValue: defaults.string(forKey: "summaryStyle") ?? "") ?? .meeting
-        labelSpeakers = defaults.object(forKey: "labelSpeakers") as? Bool ?? true
+        recognizeVoices = defaults.object(forKey: "recognizeVoices") as? Bool ?? true
         autoProcess = defaults.object(forKey: "autoProcess") as? Bool ?? true
         autoSyncOnRecord = defaults.object(forKey: "autoSyncOnRecord") as? Bool ?? true
         useWiFi = defaults.bool(forKey: "useWiFi")
@@ -58,6 +59,8 @@ final class AppModel {
     let device: PocketDevice
     let processor: Processor
     let speechModels: SpeechModelStore
+    let voices: VoiceBook
+    let speakers: Speakers
 
     private(set) var sessionKey: String?
     private(set) var syncing = false
@@ -75,7 +78,12 @@ final class AppModel {
         self.device = PocketDevice()
         let speechModels = SpeechModelStore()
         self.speechModels = speechModels
-        self.processor = Processor(library: library, engine: engine, settings: settings, speechModels: speechModels)
+        let voices = VoiceBook()
+        self.voices = voices
+        let speakers = Speakers(library: library, book: voices)
+        self.speakers = speakers
+        self.processor = Processor(library: library, engine: engine, settings: settings, speechModels: speechModels,
+                                   speakers: speakers)
         self.sessionKey = Keychain.string(for: "sessionKey")
         device.onRecordingFinished = { [weak self] in
             guard let self, self.settings.autoSyncOnRecord else { return }
@@ -97,6 +105,26 @@ final class AppModel {
 
     func show(_ text: String, error: Bool = false) {
         banner = Banner(text: text, isError: error)
+    }
+
+    /// Removes a recording from this iPhone, with what the app knows about its voices.
+    func delete(_ item: LibraryItem) {
+        do {
+            try library.deleteLocal(item)
+            voices.forgetRecording(item.id)
+        } catch {
+            show("Couldn't delete it: \(error.localizedDescription)", error: true)
+        }
+    }
+
+    /// Puts a name to a speaker and says where else that person turned up.
+    func name(_ label: String, as name: String, in item: LibraryItem) async {
+        do {
+            let found = try await speakers.name(label, as: name, in: item)
+            if found > 0 { show("Also found \(name) in \(found) other recording\(found == 1 ? "" : "s").") }
+        } catch {
+            show("Couldn't save the name: \(error.localizedDescription)", error: true)
+        }
     }
 
     // MARK: - Device

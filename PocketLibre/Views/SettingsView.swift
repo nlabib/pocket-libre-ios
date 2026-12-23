@@ -3,101 +3,15 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @State private var keyDraft = ""
-    @State private var showKey = false
-    @State private var pickingFolder = false
-    @State private var showPairing = false
     @State private var showOnboarding = false
 
     var body: some View {
         @Bindable var settings = model.settings
-        @Bindable var engine = model.engine
 
         NavigationStack {
             Form {
-                // MARK: Device
                 Section {
-                    HStack {
-                        Group {
-                            if showKey {
-                                TextField("16-character session key", text: $keyDraft)
-                            } else {
-                                SecureField("16-character session key", text: $keyDraft)
-                            }
-                        }
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .font(.body.monospaced())
-                        Button { showKey.toggle() } label: {
-                            Image(systemName: showKey ? "eye.slash" : "eye")
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                    if !keyDraft.isEmpty && !SessionKey.isValid(keyDraft) {
-                        Text("Session keys are 16 letters and digits.").font(.caption).foregroundStyle(.orange)
-                    }
-                    Button("Save key") {
-                        model.setSessionKey(keyDraft)
-                        model.device.disconnect()
-                        model.show("Session key saved.")
-                    }
-                    .disabled(!SessionKey.isValid(keyDraft) || keyDraft == model.sessionKey)
-                    Button("Pair a reset Pocket…") { showPairing = true }
-                    if model.device.knownPeripheralID != nil {
-                        Button("Forget this Pocket", role: .destructive) {
-                            model.device.disconnect()
-                            model.device.knownPeripheralID = nil
-                        }
-                    }
-                } header: {
-                    Text("Pocket")
-                } footer: {
-                    Text("The key is stored in the iPhone's Keychain. Its first 8 characters are also the Pocket's WiFi password, so keep it private. To keep using the vendor app too, use the key it pairs with (see the README); pairing here locks the vendor app out until the next reset.")
-                }
-
-                // MARK: Storage
-                Section {
-                    LabeledContent("Saving to", value: model.library.folderDescription)
-                    if let problem = model.library.folderProblem {
-                        Text(problem).font(.caption).foregroundStyle(.orange)
-                    }
-                    Button(model.library.usesPickedFolder ? "Choose a different folder…" : "Choose a folder in Files…") {
-                        pickingFolder = true
-                    }
-                    if model.library.usesPickedFolder {
-                        Button("Use the app's own folder instead") { model.library.useAppFolder() }
-                    }
-                } header: {
-                    Text("Recordings folder")
-                } footer: {
-                    Text("To keep everything on this iPhone, pick a folder you made under On My iPhone: it survives reinstalling or deleting the app, and choosing it again after a reinstall brings the whole library back. A folder in iCloud Drive also works, but iCloud keeps a copy on Apple's servers.")
-                }
-
-                // MARK: AI
-                Section {
-                    Picker("Model", selection: $engine.kind) {
-                        ForEach(EngineKind.allCases) { Text($0.label).tag($0) }
-                    }
-                    if engine.kind == .apple {
-                        let status = engine.appleStatus
-                        Label(status.message, systemImage: status.available ? "checkmark.circle.fill" : "exclamationmark.triangle")
-                            .font(.footnote)
-                            .foregroundStyle(status.available ? .green : .orange)
-                    } else {
-                        Picker("Hugging Face model", selection: $engine.hfModelID) {
-                            ForEach(HFModelOption.all) { option in
-                                Text(option.name).tag(option.id)
-                            }
-                        }
-                        Text(engine.hfOption.detail).font(.footnote).foregroundStyle(.secondary)
-                        HFModelStatusRow()
-                    }
-                    Picker("Summary style", selection: $settings.summaryStyle) {
-                        ForEach(SummaryStyle.allCases) { Text($0.label).tag($0) }
-                    }
-                    Toggle("Guess who's speaking", isOn: $settings.labelSpeakers)
-                    Toggle("Process new recordings automatically", isOn: $settings.autoProcess)
-                    Picker("Transcription language", selection: $settings.languageID) {
+                    Picker("Language", selection: $settings.languageID) {
                         Text("iPhone language").tag("")
                         Text("English + Bangla (Banglish)").tag(AppSettings.mixedLanguageID)
                         ForEach(["en-US", "en-GB", "es-ES", "es-MX", "fr-FR", "de-DE", "it-IT", "pt-BR", "ja-JP", "ko-KR", "zh-CN"], id: \.self) { id in
@@ -105,58 +19,228 @@ struct SettingsView: View {
                         }
                     }
                     if settings.languageID == AppSettings.mixedLanguageID { SpeechModelStatusRow() }
+                    Toggle("Recognize voices", isOn: $settings.recognizeVoices)
+                    Toggle("Process new recordings automatically", isOn: $settings.autoProcess)
                 } header: {
-                    Text("On-device AI")
+                    Text("Transcription")
                 } footer: {
-                    Text("Transcription uses Apple's on-device speech model. Apple's doesn't know Bangla, so English + Bangla uses two open models that run on this iPhone, and spells the Bangla in English letters. Summaries, speaker guesses and questions use the model you pick here. Everything runs on this iPhone; the Hugging Face model is downloaded once and then works offline.")
-                }
-
-                // MARK: Transfer
-                Section {
-                    Toggle("Download new recordings when one finishes", isOn: $settings.autoSyncOnRecord)
-                    Toggle("Use the Pocket's WiFi for long recordings", isOn: $settings.useWiFi)
-                } header: {
-                    Text("Transfer")
-                } footer: {
-                    Text("Bluetooth works on every account. WiFi is about 20× faster for recordings over two minutes (firmware 1.7 and 1.8), but joining the Pocket's network from the app needs the Hotspot Configuration capability, which only a paid Apple Developer account can sign. If it isn't available the app falls back to Bluetooth.")
+                    Text("English + Bangla uses two open models and spells the Bangla in English letters. Recognizing voices tells people apart and names the ones in your People tab.")
                 }
 
                 Section {
-                    Label("Transcripts, summaries, mind maps and answers are made on this iPhone.", systemImage: "lock.iphone")
+                    NavigationLink { AISettings() } label: {
+                        SettingsLabel("Summaries and AI", icon: "sparkles", color: .purple, value: model.engine.engineDescription)
+                    }
+                    NavigationLink { PocketSettings() } label: {
+                        SettingsLabel("Pocket", icon: "dot.radiowaves.left.and.right", color: .blue,
+                                      value: model.hasSessionKey ? "Set up" : "Needs a key")
+                    }
+                    NavigationLink { StorageSettings() } label: {
+                        SettingsLabel("Recordings folder", icon: "folder.fill", color: .orange,
+                                      value: model.library.usesPickedFolder ? model.library.folderDescription : "In the app")
+                    }
+                    if let problem = model.library.folderProblem {
+                        Text(problem).font(.caption).foregroundStyle(.orange)
+                    }
+                }
+
+                Section("Privacy") {
+                    Label("Transcripts, voices, summaries, mind maps and answers are made on this iPhone.", systemImage: "lock.iphone")
+                    Label("Voices are kept only on this iPhone, and left out of iCloud backups.", systemImage: "person.wave.2")
                     Label("Apple Intelligence runs only on-device here; this app never uses Private Cloud Compute.", systemImage: "cpu")
                     Label("The only downloads are the speech models and the Hugging Face model you pick, once each.", systemImage: "arrow.down.circle")
-                    Button("Show setup again") { UserDefaults.standard.set(false, forKey: "onboarded"); showOnboarding = true }
-                } header: {
-                    Text("Privacy")
                 }
                 .font(.footnote)
 
                 Section("About") {
-                    LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
+                    LabeledContent("Version", value: version)
+                    Button("Show setup again") {
+                        UserDefaults.standard.set(false, forKey: "onboarded")
+                        showOnboarding = true
+                    }
                     Link("pocket-libre protocol notes", destination: URL(string: "https://github.com/shahcolate/pocket-libre/blob/main/PROTOCOL.md")!)
                 }
             }
             .navigationTitle("Settings")
-            .onAppear { keyDraft = model.sessionKey ?? "" }
-            .onChange(of: model.sessionKey) { _, newValue in keyDraft = newValue ?? "" }
-            .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
-                switch result {
-                case .success(let url):
-                    do {
-                        try model.library.usePickedFolder(url)
-                        model.show("Saving recordings to \(url.lastPathComponent).")
-                    } catch {
-                        model.show("Couldn't use that folder: \(error.localizedDescription)", error: true)
+            .fullScreenCover(isPresented: $showOnboarding) { OnboardingView() }
+        }
+    }
+
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "1.0") (\(info?["CFBundleVersion"] as? String ?? "–"))"
+    }
+}
+
+private struct SettingsLabel: View {
+    let title: String
+    let icon: String
+    let color: Color
+    let value: String
+
+    init(_ title: String, icon: String, color: Color, value: String) {
+        self.title = title
+        self.icon = icon
+        self.color = color
+        self.value = value
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.footnote.bold())
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(color.gradient, in: RoundedRectangle(cornerRadius: 8))
+            Text(title)
+            Spacer(minLength: 8)
+            Text(value).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+}
+
+private struct AISettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var settings = model.settings
+        @Bindable var engine = model.engine
+
+        Form {
+            Section {
+                Picker("Model", selection: $engine.kind) {
+                    ForEach(EngineKind.allCases) { Text($0.label).tag($0) }
+                }
+                if engine.kind == .apple {
+                    let status = engine.appleStatus
+                    Label(status.message, systemImage: status.available ? "checkmark.circle.fill" : "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(status.available ? .green : .orange)
+                } else {
+                    Picker("Hugging Face model", selection: $engine.hfModelID) {
+                        ForEach(HFModelOption.all) { option in
+                            Text(option.name).tag(option.id)
+                        }
                     }
-                case .failure(let error):
-                    model.show(error.localizedDescription, error: true)
+                    Text(engine.hfOption.detail).font(.footnote).foregroundStyle(.secondary)
+                    HFModelStatusRow()
+                }
+            } footer: {
+                Text("Writes the summaries, action items, mind maps and answers. It runs on this iPhone; a Hugging Face model is downloaded once and then works offline.")
+            }
+            Section {
+                Picker("Summary style", selection: $settings.summaryStyle) {
+                    ForEach(SummaryStyle.allCases) { Text($0.label).tag($0) }
                 }
             }
-            .sheet(isPresented: $showPairing) {
-                PairingView()
+        }
+        .navigationTitle("Summaries and AI")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct PocketSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var keyDraft = ""
+    @State private var showKey = false
+    @State private var showPairing = false
+
+    var body: some View {
+        @Bindable var settings = model.settings
+
+        Form {
+            Section {
+                HStack {
+                    Group {
+                        if showKey {
+                            TextField("16-character session key", text: $keyDraft)
+                        } else {
+                            SecureField("16-character session key", text: $keyDraft)
+                        }
+                    }
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .font(.body.monospaced())
+                    Button { showKey.toggle() } label: {
+                        Image(systemName: showKey ? "eye.slash" : "eye")
+                    }
+                    .buttonStyle(.borderless)
+                }
+                if !keyDraft.isEmpty && !SessionKey.isValid(keyDraft) {
+                    Text("Session keys are 16 letters and digits.").font(.caption).foregroundStyle(.orange)
+                }
+                Button("Save key") {
+                    model.setSessionKey(keyDraft)
+                    model.device.disconnect()
+                    model.show("Session key saved.")
+                }
+                .disabled(!SessionKey.isValid(keyDraft) || keyDraft == model.sessionKey)
+                Button("Pair a reset Pocket…") { showPairing = true }
+                if model.device.knownPeripheralID != nil {
+                    Button("Forget this Pocket", role: .destructive) {
+                        model.device.disconnect()
+                        model.device.knownPeripheralID = nil
+                    }
+                }
+            } header: {
+                Text("Session key")
+            } footer: {
+                Text("The key is stored in the iPhone's Keychain. Its first 8 characters are also the Pocket's WiFi password, so keep it private. To keep using the vendor app too, use the key it pairs with (see the README); pairing here locks the vendor app out until the next reset.")
             }
-            .fullScreenCover(isPresented: $showOnboarding) {
-                OnboardingView()
+
+            Section {
+                Toggle("Download new recordings when one finishes", isOn: $settings.autoSyncOnRecord)
+                Toggle("Use the Pocket's WiFi for long recordings", isOn: $settings.useWiFi)
+            } header: {
+                Text("Transfer")
+            } footer: {
+                Text("Bluetooth works on every account. WiFi is about 20× faster for recordings over two minutes (firmware 1.7 and 1.8), but joining the Pocket's network from the app needs the Hotspot Configuration capability, which only a paid Apple Developer account can sign. If it isn't available the app falls back to Bluetooth.")
+            }
+        }
+        .navigationTitle("Pocket")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { keyDraft = model.sessionKey ?? "" }
+        .onChange(of: model.sessionKey) { _, newValue in keyDraft = newValue ?? "" }
+        .sheet(isPresented: $showPairing) { PairingView() }
+    }
+}
+
+private struct StorageSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var pickingFolder = false
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Saving to", value: model.library.folderDescription)
+                if let problem = model.library.folderProblem {
+                    Text(problem).font(.caption).foregroundStyle(.orange)
+                }
+                Button(model.library.usesPickedFolder ? "Choose a different folder…" : "Choose a folder in Files…") {
+                    pickingFolder = true
+                }
+                if model.library.usesPickedFolder {
+                    Button("Use the app's own folder instead") { model.library.useAppFolder() }
+                }
+            } header: {
+                Text("Recordings folder")
+            } footer: {
+                Text("To keep everything on this iPhone, pick a folder you made under On My iPhone: it survives reinstalling or deleting the app, and choosing it again after a reinstall brings the whole library back. A folder in iCloud Drive also works, but iCloud keeps a copy on Apple's servers.")
+            }
+        }
+        .navigationTitle("Recordings folder")
+        .navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
+            switch result {
+            case .success(let url):
+                do {
+                    try model.library.usePickedFolder(url)
+                    model.show("Saving recordings to \(url.lastPathComponent).")
+                } catch {
+                    model.show("Couldn't use that folder: \(error.localizedDescription)", error: true)
+                }
+            case .failure(let error):
+                model.show(error.localizedDescription, error: true)
             }
         }
     }
