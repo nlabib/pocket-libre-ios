@@ -164,6 +164,11 @@ final class AIEngine {
             defaults.set(model, forKey: Self.closedAppKey)
             defaults.removeObject(forKey: Self.runningKey)
         }
+        // Being closed after the app has left the screen is normal.
+        NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification,
+                                               object: nil, queue: nil) { _ in
+            UserDefaults.standard.removeObject(forKey: Self.runningKey)
+        }
         // Buffers MLX keeps for reuse count towards the memory limit too.
         Memory.cacheLimit = 128 * 1024 * 1024
         refreshHFState()
@@ -207,6 +212,8 @@ final class AIEngine {
             Task { @MainActor in
                 guard let engine = self, case .downloading = engine.hfState else { return }
                 engine.hfState = .downloading(fraction)
+                // Everything is here, so now it goes into memory.
+                if fraction >= 1 { UserDefaults.standard.set(engine.hfModelID, forKey: Self.runningKey) }
             }
         })
         return #huggingFaceLanguageModel(
@@ -251,6 +258,8 @@ final class AIEngine {
             hfState = .failed(error.localizedDescription)
             throw error
         }
+        if hfState == .downloaded { defaults.set(option.id, forKey: Self.runningKey) }
+        defer { defaults.removeObject(forKey: Self.runningKey) }
         hfState = .downloading(0)
         let model = makeHFModel(option)
         do {
@@ -314,12 +323,11 @@ final class AIEngine {
             }
             guard UIApplication.shared.applicationState == .active else { throw AIError.leftScreen }
             let leaving = Flag()
-            UserDefaults.standard.set(hfModelID, forKey: Self.runningKey)
+            if hfModel != nil { UserDefaults.standard.set(hfModelID, forKey: Self.runningKey) }
             let task = Task { @MainActor in try await work() }
             let observer = NotificationCenter.default.addObserver(
                 forName: UIApplication.willResignActiveNotification, object: nil, queue: nil) { _ in
                     leaving.isSet = true
-                    UserDefaults.standard.removeObject(forKey: Self.runningKey)
                     task.cancel()
                 }
             defer {
