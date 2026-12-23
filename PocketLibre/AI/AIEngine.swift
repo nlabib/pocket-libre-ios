@@ -1,6 +1,7 @@
 import Foundation
 import FoundationModels
 import HuggingFace
+import MLX
 import MLXFoundationModels
 import MLXHuggingFace
 import MLXLLM
@@ -32,7 +33,9 @@ struct HFModelOption: Identifiable {
     /// How much transcript (in tokens) to send per request. Well under each
     /// model's context window, to leave memory for the KV cache on a phone.
     let inputBudgetTokens: Int
-    /// Rough size of the weights in memory, to check it fits before loading.
+    /// Size of the language weights in memory (GiB), to check it fits before
+    /// loading. Less than the download for models that can also see and hear,
+    /// because those parts are never loaded.
     let approxGB: Double
     let configuration: ModelConfiguration
 
@@ -41,15 +44,15 @@ struct HFModelOption: Identifiable {
     static let all: [HFModelOption] = [
         HFModelOption(id: LLMRegistry.gemma4_e4b_it_4bit.name,
                       name: "Gemma 4 E4B",
-                      detail: "Google's model for phones. Understood mixed Bangla and English best in our test. For iPhones with 12 GB of memory; a 5.2 GB download.",
-                      inputBudgetTokens: 16_000,
-                      approxGB: 5.2,
+                      detail: "Google's model for phones. Understood mixed Bangla and English best in our test. A 5.2 GB download that comes close to the most memory iOS gives an app, so it may not load on every iPhone.",
+                      inputBudgetTokens: 8_000,
+                      approxGB: 4.0,
                       configuration: LLMRegistry.gemma4_e4b_it_4bit),
         HFModelOption(id: qwen4B.name,
                       name: "Qwen3.5 4B",
-                      detail: "Alibaba's mid-size model, a 3.1 GB download. Lighter than Gemma, and a little less exact with Bangla.",
-                      inputBudgetTokens: 16_000,
-                      approxGB: 3.1,
+                      detail: "Alibaba's mid-size model, a 3.1 GB download. Needs far less memory than Gemma, and is a little less exact with Bangla.",
+                      inputBudgetTokens: 12_000,
+                      approxGB: 2.3,
                       configuration: qwen4B),
         HFModelOption(id: LLMRegistry.lfm3_1_7b_4bit.name,
                       name: "LFM3 1.7B",
@@ -83,7 +86,7 @@ struct HFModelOption: Identifiable {
     /// iPhones sold as 12 GB report a little less than that.
     static var defaultOption: HFModelOption {
         let memoryGB = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
-        let id = memoryGB > 10 ? LLMRegistry.gemma4_e4b_it_4bit.name : LLMRegistry.lfm3_1_7b_4bit.name
+        let id = memoryGB > 10 ? qwen4B.name : LLMRegistry.lfm3_1_7b_4bit.name
         return all.first { $0.id == id } ?? all[0]
     }
 }
@@ -95,6 +98,8 @@ enum AIError: LocalizedError {
     case generation(String)
     /// The app left the screen, where a downloaded model can't run.
     case leftScreen
+    /// iOS closed the app the last time this model ran.
+    case closedApp(String)
 
     var errorDescription: String? {
         switch self {
@@ -103,6 +108,7 @@ enum AIError: LocalizedError {
         case .notEnoughMemory(let name, let need, let have):
             String(format: "%@ needs about %.1f GB of memory, but iOS lets this app use about %.1f GB right now. Pick a smaller model in Settings, or close other apps and try again.", name, need, have)
         case .generation(let why): why
+        case .closedApp(let name): "\(name) used more memory than iOS allows and the app was closed. Pick a smaller model in Settings, such as Qwen3.5 4B."
         case .leftScreen: "This model only runs while the app is open. Come back to the app and try again."
         }
     }
@@ -132,12 +138,18 @@ final class AIEngine {
         didSet {
             UserDefaults.standard.set(hfModelID, forKey: "ai.hfModel")
             if oldValue != hfModelID {
+                UserDefaults.standard.removeObject(forKey: Self.closedAppKey)
                 hfModel = nil
                 refreshHFState()
             }
         }
     }
     private(set) var hfState: HFState = .notDownloaded
+
+    /// Set while a downloaded model is at work. Still set at the next launch
+    /// means iOS closed the app meanwhile, almost always for lack of memory.
+    private static let runningKey = "ai.running"
+    private static let closedAppKey = "ai.closedApp"
 
     @ObservationIgnored private var hfModel: MLXLanguageModel?
 
@@ -147,6 +159,13 @@ final class AIEngine {
         // the old default. Keep it, rather than fetch gigabytes unasked.
         let old = kind == .huggingFace ? LLMRegistry.lfm3_1_7b_4bit.name : HFModelOption.defaultOption.id
         hfModelID = UserDefaults.standard.string(forKey: "ai.hfModel") ?? old
+        let defaults = UserDefaults.standard
+        if let model = defaults.string(forKey: Self.runningKey) {
+            defaults.set(model, forKey: Self.closedAppKey)
+            defaults.removeObject(forKey: Self.runningKey)
+        }
+        // Buffers MLX keeps for reuse count towards the memory limit too.
+        Memory.cacheLimit = 128 * 1024 * 1024
         refreshHFState()
     }
 
@@ -213,10 +232,18 @@ final class AIEngine {
     }
 
     /// Download (first time) and load the selected Hugging Face model.
+    /// - anyway: try even if this model got the app closed last time.
     @discardableResult
-    func loadHFModel() async throws -> MLXLanguageModel {
+    func loadHFModel(anyway: Bool = false) async throws -> MLXLanguageModel {
         if let hfModel { return hfModel }
         let option = hfOption
+        let defaults = UserDefaults.standard
+        if anyway { defaults.removeObject(forKey: Self.closedAppKey) }
+        if defaults.string(forKey: Self.closedAppKey) == option.id {
+            let error = AIError.closedApp(option.name)
+            hfState = .failed(error.localizedDescription)
+            throw error
+        }
         // iOS ends an app that goes over its memory allowance; check first.
         let availableGB = Double(os_proc_available_memory()) / 1_073_741_824
         if availableGB > 0, availableGB < option.approxGB * 1.15 {
@@ -287,13 +314,18 @@ final class AIEngine {
             }
             guard UIApplication.shared.applicationState == .active else { throw AIError.leftScreen }
             let leaving = Flag()
+            UserDefaults.standard.set(hfModelID, forKey: Self.runningKey)
             let task = Task { @MainActor in try await work() }
             let observer = NotificationCenter.default.addObserver(
                 forName: UIApplication.willResignActiveNotification, object: nil, queue: nil) { _ in
                     leaving.isSet = true
+                    UserDefaults.standard.removeObject(forKey: Self.runningKey)
                     task.cancel()
                 }
-            defer { NotificationCenter.default.removeObserver(observer) }
+            defer {
+                NotificationCenter.default.removeObserver(observer)
+                UserDefaults.standard.removeObject(forKey: Self.runningKey)
+            }
             do {
                 return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             } catch {

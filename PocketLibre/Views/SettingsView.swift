@@ -291,7 +291,7 @@ struct HFModelStatusRow: View {
         switch engine.hfState {
         case .notDownloaded:
             Button {
-                Task { try? await engine.loadHFModel() }
+                Task { try? await engine.onScreenOnly { try await engine.loadHFModel(anyway: true) } }
             } label: {
                 Label("Download model (use WiFi)", systemImage: "arrow.down.circle")
             }
@@ -304,7 +304,7 @@ struct HFModelStatusRow: View {
             HStack {
                 Label("Downloaded", systemImage: "checkmark.circle").foregroundStyle(.green)
                 Spacer()
-                Button("Load now") { Task { try? await engine.loadHFModel() } }
+                Button("Load now") { Task { try? await engine.onScreenOnly { try await engine.loadHFModel(anyway: true) } } }
                     .buttonStyle(.borderless)
             }
             .font(.footnote)
@@ -318,8 +318,8 @@ struct HFModelStatusRow: View {
             .font(.footnote)
         case .failed(let why):
             VStack(alignment: .leading, spacing: 6) {
-                Text("Download failed: \(why)").font(.footnote).foregroundStyle(.orange)
-                Button("Try again") { Task { try? await engine.loadHFModel() } }
+                Text(why).font(.footnote).foregroundStyle(.orange)
+                Button("Try again") { Task { try? await engine.onScreenOnly { try await engine.loadHFModel(anyway: true) } } }
             }
         }
     }
