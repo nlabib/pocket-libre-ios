@@ -304,6 +304,7 @@ final class AIEngine {
             return LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
         case .huggingFace:
             let model = try await loadHFModel()
+            UserDefaults.standard.set(hfModelID, forKey: Self.runningKey)     // cleared by onScreenOnly
             return LanguageModelSession(model: model, instructions: instructions)
         }
     }
