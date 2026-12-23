@@ -47,6 +47,12 @@ final class PocketDevice {
     @ObservationIgnored let ble = PocketBLE()
     @ObservationIgnored private var authenticated = false
     @ObservationIgnored var onRecordingFinished: (() -> Void)?
+    /// The Pocket came back in reach by itself; log in and see what's new.
+    @ObservationIgnored var onReturn: (() -> Void)?
+    /// Whether to connect by itself when the Pocket is near.
+    @ObservationIgnored var mayWait: () -> Bool = { false }
+    @ObservationIgnored private var pairing = false
+    @ObservationIgnored private var connectedAt: Date?
 
     private let knownIDKey = "pocket.peripheralID"
 
@@ -66,9 +72,18 @@ final class PocketDevice {
     init() {
         ble.onDisconnect = { [weak self] in
             guard let self else { return }
+            let wasConnecting = self.phase == .connecting
             self.authenticated = false
             self.phase = .disconnected
+            // While connecting, connect() decides what happens next. If the Pocket
+            // keeps hanging up straight away, don't keep both batteries busy.
+            if !wasConnecting {
+                let brief = self.connectedAt.map { Date().timeIntervalSince($0) < 60 } ?? true
+                self.waitForReturn(delay: brief ? 60 : 0)
+            }
         }
+        ble.onReady = { [weak self] in self?.waitForReturn() }
+        ble.onReturn = { [weak self] in self?.onReturn?() }
         ble.onMessage = { [weak self] message in
             guard let self else { return }
             if let name = PocketMessages.value(of: message, name: "STA") {
@@ -81,6 +96,19 @@ final class PocketDevice {
     }
 
     // MARK: - Connection
+
+    private let disconnectedKey = "pocket.disconnectedByUser"
+
+    /// Connect by itself the next time the Pocket is near, even in the background.
+    func waitForReturn(delay: Int = 0) {
+        guard mayWait(), !pairing, !authenticated, phase == .disconnected, let id = knownPeripheralID,
+              !UserDefaults.standard.bool(forKey: disconnectedKey) else { return }
+        ble.waitForReturn(of: id, delay: delay)
+    }
+
+    func stopWaiting() {
+        if phase == .disconnected { ble.stopWaiting() }
+    }
 
     /// Connect and authenticate with `sessionKey`.
     func connect(sessionKey: String) async throws {
@@ -100,6 +128,8 @@ final class PocketDevice {
             }
             knownPeripheralID = id
             authenticated = true
+            connectedAt = Date()
+            UserDefaults.standard.set(false, forKey: disconnectedKey)
             deviceName = ble.deviceName
             phase = .ready
             // Recordings are named after the device clock; keep it on UTC like the vendor app.
@@ -107,11 +137,20 @@ final class PocketDevice {
         } catch {
             phase = .disconnected
             lastError = error.localizedDescription
+            if case PocketError.authFailed = error {
+                // Trying the same key again won't help.
+                UserDefaults.standard.set(true, forKey: disconnectedKey)
+            }
+            connectedAt = nil
+            ble.disconnect()
+            waitForReturn(delay: 60)
             throw error
         }
     }
 
+    /// The user's own choice, so it stays that way until they connect again.
     func disconnect() {
+        UserDefaults.standard.set(true, forKey: disconnectedKey)
         ble.disconnect()
         authenticated = false
         phase = .disconnected
@@ -137,8 +176,12 @@ final class PocketDevice {
     /// else can fail, so the caller can save it: from then on the device
     /// refuses every other key.
     func pair(newKey: String, deviceID: UUID?, onAccepted: (UUID) -> Void) async throws -> UUID {
+        pairing = true
         phase = .connecting
-        defer { if phase == .connecting { phase = .disconnected } }
+        defer {
+            pairing = false
+            if phase == .connecting { phase = .disconnected }
+        }
         if let deviceID { knownPeripheralID = deviceID }
         let id = try await ble.connect(knownID: deviceID)
         guard try await login(newKey) == true else {

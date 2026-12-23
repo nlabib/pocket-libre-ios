@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 @MainActor
 @Observable
@@ -64,6 +65,8 @@ final class AppModel {
 
     private(set) var sessionKey: String?
     private(set) var syncing = false
+    @ObservationIgnored private var checking = false
+    @ObservationIgnored private var checkAgain = false
     private(set) var syncText: String?
     private(set) var downloadProgress: [String: Double] = [:]
     var banner: Banner?
@@ -85,12 +88,26 @@ final class AppModel {
         self.processor = Processor(library: library, engine: engine, settings: settings, speechModels: speechModels,
                                    speakers: speakers)
         self.sessionKey = Keychain.string(for: "sessionKey")
+        device.mayWait = { [weak self] in
+            guard let self else { return false }
+            return self.settings.autoSyncOnRecord && self.hasSessionKey
+        }
         device.onRecordingFinished = { [weak self] in
             guard let self, self.settings.autoSyncOnRecord else { return }
+            let activity = BackgroundActivity("Fetching a new recording")
             Task {
                 // Give the device a moment to close the file.
                 try? await Task.sleep(for: .seconds(2))
-                await self.syncNew()
+                await self.autoSync()
+                activity.end()
+            }
+        }
+        device.onReturn = { [weak self] in
+            guard let self else { return }
+            let activity = BackgroundActivity("Checking the Pocket")
+            Task {
+                await self.autoSync()
+                activity.end()
             }
         }
     }
@@ -130,6 +147,7 @@ final class AppModel {
     // MARK: - Device
 
     func connect() async {
+        defer { checkAgainIfNeeded() }
         guard let key = sessionKey, hasSessionKey else {
             show("Add your session key in Settings first.", error: true)
             return
@@ -138,6 +156,7 @@ final class AppModel {
             try await device.connect(sessionKey: key)
             try await device.refreshStatus()
             try await device.refreshRecordings()
+            if settings.autoSyncOnRecord { Notifier.askPermission() }
         } catch {
             show(error.localizedDescription, error: true)
         }
@@ -157,18 +176,47 @@ final class AppModel {
         device.recordings.filter { library.needsDownload($0) }
     }
 
+    /// Fetch what's new without being asked, usually in the background.
+    private func autoSync() async {
+        // Something is already talking to the Pocket; look again after that.
+        guard !syncing, !checking, device.phase != .connecting else {
+            checkAgain = true
+            return
+        }
+        await syncNew(quietly: true)
+    }
+
+    private func checkAgainIfNeeded() {
+        guard !syncing, !checking, checkAgain else { return }
+        checkAgain = false
+        Task { await autoSync() }
+    }
+
     /// Download everything that isn't on the iPhone yet, then process it.
-    func syncNew() async {
-        guard !syncing else { return }
-        if !device.ble.isConnected { await connect() }
-        guard device.ble.isConnected else { return }
+    func syncNew(quietly: Bool = false) async {
+        guard !syncing, !checking else { return }
+        checking = true
+        defer {
+            checking = false
+            checkAgainIfNeeded()
+        }
+        if !device.isConnected {
+            if quietly {
+                guard let key = sessionKey, hasSessionKey else { return }
+                do { try await device.connect(sessionKey: key) } catch { return }
+                try? await device.refreshStatus()
+            } else {
+                await connect()
+            }
+        }
+        guard device.isConnected else { return }
         do { try await device.refreshRecordings() } catch {
-            show(error.localizedDescription, error: true)
+            if !quietly { show(error.localizedDescription, error: true) }
             return
         }
         let pending = newRecordings
         guard !pending.isEmpty else {
-            show("Everything on the Pocket is already on this iPhone.")
+            if !quietly { show("Everything on the Pocket is already on this iPhone.") }
             return
         }
         await download(pending)
@@ -184,6 +232,7 @@ final class AppModel {
             downloadProgress = [:]
             device.setBusy(nil)
             activity.end()
+            checkAgainIfNeeded()
         }
 
         var remaining = recordings
@@ -193,7 +242,8 @@ final class AppModel {
         // Longer recordings over WiFi when it's on and the firmware supports it.
         let firmware = device.status.firmware ?? ""
         let wifiCandidates = remaining.filter { $0.durationSeconds >= 120 }
-        if settings.useWiFi, PocketConstants.wifiTransferSupported(firmware: firmware), !wifiCandidates.isEmpty {
+        // iOS only lets an app join a WiFi network while it's on screen.
+        if settings.useWiFi, UIApplication.shared.applicationState == .active, PocketConstants.wifiTransferSupported(firmware: firmware), !wifiCandidates.isEmpty {
             let wifi = WiFiTransfer(ble: device.ble) { [weak self] text in self?.syncText = text }
             do {
                 device.setBusy("Starting WiFi transfer…")
@@ -228,6 +278,9 @@ final class AppModel {
 
         if settings.autoProcess {
             for item in saved { processor.enqueue(item) }
+        }
+        if !saved.isEmpty, UIApplication.shared.applicationState == .background {
+            Notifier.recordingsArrived(saved.count, willProcess: settings.autoProcess)
         }
         if failures.isEmpty {
             show("Downloaded \(saved.count) recording\(saved.count == 1 ? "" : "s").")

@@ -1,6 +1,7 @@
 import Foundation
 import FoundationModels
 import Observation
+import UIKit
 
 enum ProcessingError: LocalizedError {
     case summaryFailed(String)
@@ -23,7 +24,12 @@ final class Processor {
         var progress: Double?
     }
 
-    private(set) var queue: [String] = []
+    /// Kept between launches, so that recordings that came in while the app was
+    /// in the background still get their turn. The one being worked on isn't,
+    /// so a recording that crashes the app isn't tried again and again.
+    private(set) var queue: [String] = [] {
+        didSet { UserDefaults.standard.set(queue, forKey: "processor.queue") }
+    }
     private(set) var current: String?
     private(set) var status: Status?
     private(set) var errors: [String: String] = [:]
@@ -58,6 +64,12 @@ final class Processor {
         }
     }
 
+    /// Picks up what was still waiting when the app last ran.
+    func resume() {
+        let waiting = UserDefaults.standard.stringArray(forKey: "processor.queue") ?? []
+        for item in library.items where waiting.contains(item.id) { enqueue(item) }
+    }
+
     func cancelAll() {
         queue.removeAll()
         worker?.cancel()
@@ -65,6 +77,11 @@ final class Processor {
 
     private func run() async {
         while !queue.isEmpty, !Task.isCancelled {
+            // The models need the graphics chip, which iOS keeps from apps in the background.
+            while UIApplication.shared.applicationState == .background, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            guard !queue.isEmpty, !Task.isCancelled else { break }
             let id = queue.removeFirst()
             current = id
             guard let item = library.items.first(where: { $0.id == id }) else { continue }

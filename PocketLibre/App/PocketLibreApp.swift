@@ -1,13 +1,26 @@
 import SwiftUI
+import UIKit
+
+/// iOS can start the app in the background, without a screen, when the Pocket
+/// turns up. Bluetooth has to be ready by the time this returns.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    let model = AppModel()
+
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        model.processor.resume()
+        return true
+    }
+}
 
 @main
 struct PocketLibreApp: App {
-    @State private var model = AppModel()
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environment(model)
+                .environment(delegate.model)
         }
     }
 }

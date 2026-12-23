@@ -152,7 +152,9 @@ private struct ConnectionCard: View {
                 }
                 .buttonStyle(.glassProminent)
                 .disabled(!model.hasSessionKey || device.phase == .connecting)
-                Text("Wake the Pocket and close the vendor app first; the Pocket takes one connection at a time.")
+                Text(model.settings.autoSyncOnRecord && device.knownPeripheralID != nil
+                     ? "The app connects by itself when your Pocket is near. To use the vendor app instead, turn that off in Settings › Pocket; the Pocket takes one connection at a time."
+                     : "Wake the Pocket and close the vendor app first; the Pocket takes one connection at a time.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

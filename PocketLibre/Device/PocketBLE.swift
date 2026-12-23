@@ -67,6 +67,13 @@ final class PocketBLE: NSObject {
     var onMessage: ((String) -> Void)?
     /// Called when the link drops.
     var onDisconnect: (() -> Void)?
+    /// Called when Bluetooth is ready, also after iOS started the app for it.
+    var onReady: (() -> Void)?
+    /// Called when a Pocket we were waiting for is back. Not logged in yet.
+    var onReturn: (() -> Void)?
+    private var waitingFor: UUID?
+    /// iOS handed back a link that's still up, from before it stopped the app.
+    private var restored = false
 
     var isConnected: Bool {
         peripheral?.state == .connected && replyCharacteristic != nil
@@ -77,7 +84,9 @@ final class PocketBLE: NSObject {
     override init() {
         super.init()
         central = CBCentralManager(delegate: self, queue: nil,
-                                   options: [CBCentralManagerOptionShowPowerAlertKey: true])
+                                   options: [CBCentralManagerOptionShowPowerAlertKey: true,
+                                             // Lets iOS start the app again when the Pocket turns up.
+                                             CBCentralManagerOptionRestoreIdentifierKey: "PocketBLE"])
     }
 
     // MARK: - Small helpers
@@ -118,6 +127,7 @@ final class PocketBLE: NSObject {
     func connect(knownID: UUID?, scanSeconds: Double = 6, timeout: Double = 15) async throws -> UUID {
         try await waitPoweredOn()
         if isConnected, let peripheral { return peripheral.identifier }
+        waitingFor = nil
 
         var target: CBPeripheral?
         if let knownID {
@@ -185,7 +195,38 @@ final class PocketBLE: NSObject {
     }
 
     func disconnect() {
+        waitingFor = nil
         if let peripheral { central.cancelPeripheralConnection(peripheral) }
+    }
+
+    /// Ask iOS to connect whenever this Pocket is in reach. The request has no
+    /// time limit and also holds while the app is in the background.
+    func waitForReturn(of id: UUID, delay: Int = 0) {
+        guard managerState == .poweredOn, waitingFor != id,
+              let target = central.retrievePeripherals(withIdentifiers: [id]).first else { return }
+        peripheral = target
+        target.delegate = self
+        if restored, target.state == .connected {
+            restored = false
+            onReturn?()
+            return
+        }
+        restored = false
+        guard target.state == .disconnected || target.state == .connecting else {
+            // Still hanging up. Wait for that, or it would look like a return.
+            Task {
+                await pause(1)
+                if peripheral === target, !isConnected { waitForReturn(of: id, delay: delay) }
+            }
+            return
+        }
+        waitingFor = id
+        central.connect(target, options: delay > 0 ? [CBConnectPeripheralOptionStartDelayKey: delay] : nil)
+    }
+
+    func stopWaiting() {
+        guard waitingFor != nil else { return }
+        disconnect()
     }
 
     // MARK: - Commands
@@ -300,6 +341,25 @@ final class PocketBLE: NSObject {
 extension PocketBLE: @preconcurrency CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         managerState = central.state
+        if central.state == .poweredOn {
+            onReady?()
+        } else {
+            // Turning Bluetooth off drops the link without a disconnect callback.
+            waitingFor = nil
+            if replyCharacteristic != nil {
+                replyCharacteristic = nil
+                audioCharacteristic = nil
+                onDisconnect?()
+            }
+        }
+    }
+
+    /// iOS started the app again and hands back the Pocket it was watching.
+    func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        guard let restored = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral])?.first else { return }
+        peripheral = restored
+        restored.delegate = self
+        self.restored = true
     }
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
@@ -313,11 +373,19 @@ extension PocketBLE: @preconcurrency CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         log.debug("didConnect")
+        if waitingFor == peripheral.identifier {
+            waitingFor = nil
+            onReturn?()
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral,
                         error: Error?) {
         connectError = error?.localizedDescription ?? "unknown error"
+        if waitingFor == peripheral.identifier {
+            waitingFor = nil
+            waitForReturn(of: peripheral.identifier, delay: 60)
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral,

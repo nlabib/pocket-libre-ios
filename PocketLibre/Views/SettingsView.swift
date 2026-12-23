@@ -189,12 +189,15 @@ private struct PocketSettings: View {
             }
 
             Section {
-                Toggle("Download new recordings when one finishes", isOn: $settings.autoSyncOnRecord)
+                Toggle("Download new recordings by itself", isOn: $settings.autoSyncOnRecord)
+                    .onChange(of: settings.autoSyncOnRecord) { _, on in
+                        if on { model.device.waitForReturn() } else { model.device.stopWaiting() }
+                    }
                 Toggle("Use the Pocket's WiFi for long recordings", isOn: $settings.useWiFi)
             } header: {
                 Text("Transfer")
             } footer: {
-                Text("Bluetooth works on every account. WiFi is about 20× faster for recordings over two minutes (firmware 1.7 and 1.8), but joining the Pocket's network from the app needs the Hotspot Configuration capability, which only a paid Apple Developer account can sign. If it isn't available the app falls back to Bluetooth.")
+                Text("The app connects when your Pocket is near and downloads what's new, also in the background. Transcripts and summaries are made the next time you open the app. Swiping the app away in the app switcher stops this until you open it again.\n\nBluetooth works on every account. WiFi is about 20× faster for recordings over two minutes (firmware 1.7 and 1.8), but joining the Pocket's network from the app needs the Hotspot Configuration capability, which only a paid Apple Developer account can sign. If it isn't available the app falls back to Bluetooth.")
             }
         }
         .navigationTitle("Pocket")
