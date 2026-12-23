@@ -12,6 +12,12 @@
 	<array>
 		<string>bluetooth-central</string>
 		<string>audio</string>
+		<string>processing</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).continue</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).charging</string>
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>

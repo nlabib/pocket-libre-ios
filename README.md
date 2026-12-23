@@ -16,7 +16,7 @@ tool does. Then it transcribes, labels speakers and summarizes **on the iPhone**
 - **Summaries, action items, questions:** your choice of
   - **Apple Intelligence**, the on-device Foundation Model, with nothing to download, or
   - **a small Hugging Face model** running on the iPhone's GPU through MLX:
-    LFM3 1.7B, Qwen3.5 2B, Llama 3.2 3B or Llama 3.2 1B (0.7–1.8 GB). It's downloaded once,
+    Gemma 4 E4B, Qwen3.5 4B, or smaller ones for older iPhones (0.7–5.2 GB). It's downloaded once,
     then works offline.
 
 For each recording you get a summary, checkable action items, a mind map,
@@ -162,11 +162,14 @@ are deleted with the app. Ask people before you save their voice.
   each other, or far from the recorder. In tests on eight ten-minute stretches of
   real Bangla conversation, with two to ten people talking, 82% of the talking
   time went to the right person.
-- **Processing happens while the app is open.** iOS gives a backgrounded app
-  about 30 seconds, so a long transcription pauses if you leave the app and
-  carries on when you come back.
-- **Auto-download when a recording finishes** only works while the app is
-  connected to the Pocket.
+- **Summaries need the app open.** iOS doesn't let iPhone apps use the graphics
+  chip in the background, and the downloaded models need it. Transcription
+  carries on without it, more slowly: right after you leave the app, or when the
+  iPhone is idle and charging. The rest is done when you open the app again.
+- **New recordings download by themselves** when the Pocket is near, also in the
+  background, but only over Bluetooth: joining the Pocket's WiFi needs the app open.
+- **Swiping the app away** in the app switcher stops all background work until
+  you open it again.
 - **Apple's model may decline some content** because of its safety
   guardrails. The app says so; switch that recording to a Hugging Face model.
 - WiFi transfer has only been confirmed on firmware 1.7 and 1.8 (by the
@@ -179,7 +182,7 @@ are deleted with the app. Ask people before you save their voice.
 - **"The Pocket refused the session key":** the key is per vendor account,
   or, if you paired here, the one saved on this iPhone. A hardware reset clears it.
 - **Hugging Face download stalls:** stay on WiFi and keep the app open. Models
-  are 0.7–1.8 GB.
+  are 0.7–5.2 GB.
 - **"Developer App Certificate is not trusted":** on the iPhone, Settings ›
   General › VPN & Device Management › your Apple ID › Trust.
 

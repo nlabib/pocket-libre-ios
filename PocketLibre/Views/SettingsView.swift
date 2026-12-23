@@ -197,7 +197,7 @@ private struct PocketSettings: View {
             } header: {
                 Text("Transfer")
             } footer: {
-                Text("The app connects when your Pocket is near and downloads what's new, also in the background. Transcripts and summaries are made the next time you open the app. Swiping the app away in the app switcher stops this until you open it again.\n\nBluetooth works on every account. WiFi is about 20× faster for recordings over two minutes (firmware 1.7 and 1.8), but joining the Pocket's network from the app needs the Hotspot Configuration capability, which only a paid Apple Developer account can sign. If it isn't available the app falls back to Bluetooth.")
+                Text("The app connects when your Pocket is near and downloads what's new, also in the background. New recordings are transcribed while your iPhone is idle and charging, or when you open the app. Swiping the app away in the app switcher stops this until you open it again.\n\nBluetooth works on every account. WiFi is about 20× faster for recordings over two minutes (firmware 1.7 and 1.8), but joining the Pocket's network from the app needs the Hotspot Configuration capability, which only a paid Apple Developer account can sign. If it isn't available the app falls back to Bluetooth.")
             }
         }
         .navigationTitle("Pocket")

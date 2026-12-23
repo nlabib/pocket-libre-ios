@@ -85,6 +85,8 @@ struct SpeakerSheet: View {
                 } footer: {
                     if onlyThisLine {
                         Text("Only this line moves. The app doesn't learn a voice from a single line.")
+                    } else if model.voices.voices(in: item.id) == nil {
+                        Text("This only changes the name in this transcript. To have the app remember the voice, tap Recognize voices in the transcript first.")
                     } else {
                         Text("The app remembers this voice, on this iPhone only, and names it in your other recordings.")
                     }
